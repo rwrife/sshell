@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { resolveHostPath } from "../utils/paths.js";
-import type { FsChange } from "./overlay-fs.js";
+import type { FsChange, HostConflict, OverlayFs } from "./overlay-fs.js";
 
 export class SecurityError extends Error {
   constructor(message: string) {
@@ -11,11 +11,30 @@ export class SecurityError extends Error {
   }
 }
 
+export class ConflictError extends Error {
+  readonly conflicts: HostConflict[];
+  constructor(conflicts: HostConflict[]) {
+    super(
+      `Host files changed during sandbox session: ${conflicts.map((c) => c.path).join(", ")}`,
+    );
+    this.name = "ConflictError";
+    this.conflicts = conflicts;
+  }
+}
+
+export interface CommitOptions {
+  /** Optional subset of relative POSIX paths to commit (commits all if omitted). */
+  paths?: string[];
+  /** Bypass external host-modification conflict check when true. */
+  force?: boolean;
+}
+
 export interface CommitResult {
   applied: number;
   added: number;
   modified: number;
   deleted: number;
+  committedPaths: string[];
 }
 
 function isWithinDir(candidate: string, root: string): boolean {
@@ -226,14 +245,25 @@ function pathDepth(p: string): number {
   return p.split("/").filter(Boolean).length;
 }
 
+function filterChangesByPaths(
+  changes: FsChange[],
+  paths?: string[],
+): FsChange[] {
+  if (!paths) return changes;
+  const wanted = new Set(paths.map((p) => p.replace(/^\/+/, "")));
+  return changes.filter((c) => wanted.has(c.path));
+}
+
 /**
- * Validate and apply all approved changes from OverlayFs to the host directory.
+ * Validate and apply approved changes from OverlayFs to the host directory.
  * All paths are validated up front before any host disk mutation occurs.
  */
 export async function commitChanges(
   hostDir: string,
-  changes: FsChange[],
+  allChanges: FsChange[],
+  options: CommitOptions = {},
 ): Promise<CommitResult> {
+  const changes = filterChangesByPaths(allChanges, options.paths);
   const resolvedTargets = new Map<FsChange, string>();
 
   // Phase 1: Pre-validate every change before touching the host filesystem
@@ -332,7 +362,7 @@ export async function commitChanges(
   for (const change of fileDeletions) {
     const targetPath = resolvedTargets.get(change)!;
     await fsp.unlink(targetPath).catch((err) => {
-      if (!isEnoent(err)) throw err;
+      if (!isMissingOnHost(err)) throw err;
     });
     deleted++;
   }
@@ -341,7 +371,7 @@ export async function commitChanges(
   for (const change of dirDeletions) {
     const targetPath = resolvedTargets.get(change)!;
     await fsp.rmdir(targetPath).catch((err) => {
-      if (!isEnoent(err)) throw err;
+      if (!isMissingOnHost(err)) throw err;
     });
     deleted++;
   }
@@ -351,5 +381,41 @@ export async function commitChanges(
     added,
     modified,
     deleted,
+    committedPaths: changes.map((c) => c.path),
   };
+}
+
+/**
+ * High-level commit helper for a live OverlayFs session:
+ * checks for external host modifications (unless `force: true`), commits
+ * selected (or all) changes atomically, and synchronizes OverlayFs so
+ * committed paths are no longer dirty while uncommitted paths remain in memory.
+ */
+export async function commitOverlay(
+  overlay: OverlayFs,
+  options: CommitOptions = {},
+): Promise<CommitResult> {
+  const allChanges = await overlay.collectChanges();
+  const selected = filterChangesByPaths(allChanges, options.paths);
+
+  if (selected.length === 0) {
+    return { applied: 0, added: 0, modified: 0, deleted: 0, committedPaths: [] };
+  }
+
+  if (!options.force) {
+    const conflicts = await overlay.detectHostConflicts(selected);
+    if (conflicts.length > 0) {
+      throw new ConflictError(conflicts);
+    }
+  }
+
+  const result = await commitChanges(overlay.hostDir, selected);
+
+  if (!options.paths || result.committedPaths.length === allChanges.length) {
+    overlay.reset();
+  } else {
+    overlay.markCommitted(result.committedPaths);
+  }
+
+  return result;
 }

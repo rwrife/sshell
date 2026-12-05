@@ -1,0 +1,260 @@
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startNotesApp, type RunningNotesApp } from "../src/apps/notes/index.js";
+import { parseForwardSpec } from "../src/backend/forward.js";
+import { parseCliArgs } from "../src/cli.js";
+import { handleMcpMessage } from "../src/control/mcp.js";
+
+describe("port forward & subcommand CLI parsing", () => {
+  it("parses --forward specs cleanly", () => {
+    expect(parseForwardSpec("3000:8080")).toEqual({
+      hostPort: 3000,
+      guestPort: 8080,
+    });
+    expect(parseForwardSpec("8080")).toEqual({
+      hostPort: 8080,
+      guestPort: 8080,
+    });
+    expect(parseForwardSpec("0:8080")).toEqual({
+      hostPort: 0,
+      guestPort: 8080,
+    });
+    expect(() => parseForwardSpec("bad")).toThrow(/Invalid port forward/);
+  });
+
+  it("parses app notes, serve, mcp subcommands and --forward flags", () => {
+    const appOpts = parseCliArgs([
+      "app",
+      "notes",
+      "--workdir",
+      "./notes",
+      "--port",
+      "4123",
+      "--no-open",
+    ]);
+    expect(appOpts.mode).toBe("app");
+    expect(appOpts.appName).toBe("notes");
+    expect(appOpts.port).toBe(4123);
+    expect(appOpts.noOpen).toBe(true);
+
+    const aliasOpts = parseCliArgs(["notes", "--no-open"]);
+    expect(aliasOpts.mode).toBe("app");
+    expect(aliasOpts.appName).toBe("notes");
+
+    const serveOpts = parseCliArgs([
+      "serve",
+      "--forward",
+      "3000:3000",
+      "--forward",
+      "5432",
+    ]);
+    expect(serveOpts.mode).toBe("serve");
+    expect(serveOpts.forwards).toEqual([
+      { hostPort: 3000, guestPort: 3000 },
+      { hostPort: 5432, guestPort: 5432 },
+    ]);
+
+    const mcpOpts = parseCliArgs(["mcp", "--net"]);
+    expect(mcpOpts.mode).toBe("mcp");
+    expect(mcpOpts.enableNet).toBe(true);
+  });
+});
+
+describe("Note Taker sandboxed app, Control API & MCP integration", () => {
+  let hostDir: string;
+  let app: RunningNotesApp | undefined;
+
+  beforeEach(async () => {
+    hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-notes-e2e-"));
+    await fsp.writeFile(
+      path.join(hostDir, "welcome.md"),
+      "# Host Welcome\n\nExisting note on host disk.\n",
+    );
+  });
+
+  afterEach(async () => {
+    if (app) {
+      await app.stop();
+      app = undefined;
+    }
+    await fsp.rm(hostDir, { recursive: true, force: true });
+  });
+
+  it(
+    "boots real offline Linux VM, serves Note Taker over vsock, enforces CoW, commits selectively, and serves MCP tools",
+    async () => {
+      app = await startNotesApp({
+        workdir: hostDir,
+        distro: "alpine",
+        enableNet: false,
+        port: 0,
+        noOpen: true,
+      });
+
+      const base = app.server.url;
+      const authHeaders = {
+        Authorization: `Bearer ${app.server.token}`,
+      };
+
+      // 1. Serves HTML UX directly from inside the Linux VM
+      const htmlRes = await fetch(`${base}/`);
+      expect(htmlRes.status).toBe(200);
+      const html = await htmlRes.text();
+      expect(html).toContain("SShell Notes");
+
+      // 2. Guest VM info endpoint reports real Linux kernel
+      const infoRes = await fetch(`${base}/api/info`);
+      expect(infoRes.status).toBe(200);
+      const info = (await infoRes.json()) as { kernel: string; workdir: string };
+      expect(info.kernel).toContain("Linux");
+      expect(info.workdir).toBe("/work");
+
+      // 3. Lists existing host notes from /work
+      const listRes = await fetch(`${base}/api/notes`);
+      const list = (await listRes.json()) as Array<{ path: string; title: string }>;
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({
+        path: "welcome.md",
+        title: "Host Welcome",
+      });
+
+      // 4. Create a new note inside the sandbox — host disk must remain untouched!
+      const putRes = await fetch(
+        `${base}/api/note?path=${encodeURIComponent("ideas/roadmap.md")}`,
+        {
+          method: "PUT",
+          body: "# Roadmap\n\nBuild native-feeling VM apps with sshell.\n",
+        },
+      );
+      expect(putRes.status).toBe(200);
+
+      // Verify readable inside VM
+      const readRes = await fetch(
+        `${base}/api/note?path=${encodeURIComponent("ideas/roadmap.md")}`,
+      );
+      expect(await readRes.text()).toContain("Build native-feeling VM apps");
+
+      // Verify NOT written to host disk yet
+      await expect(
+        fsp.stat(path.join(hostDir, "ideas", "roadmap.md")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+
+      // 5. Full-text search runs Linux grep inside VM
+      const searchRes = await fetch(
+        `${base}/api/search?q=${encodeURIComponent("native-feeling")}`,
+      );
+      const hits = (await searchRes.json()) as Array<{ path: string; text: string }>;
+      expect(hits).toHaveLength(1);
+      expect(hits[0].path).toBe("ideas/roadmap.md");
+
+      // 6. Host Control API rejects unauthorized calls
+      const unauthRes = await fetch(`${base}/__sshell/changes`);
+      expect(unauthRes.status).toBe(401);
+
+      // 7. Authenticated Control API reports the CoW addition & unified diff
+      const changesRes = await fetch(`${base}/__sshell/changes`, {
+        headers: authHeaders,
+      });
+      expect(changesRes.status).toBe(200);
+      const changesPayload = (await changesRes.json()) as {
+        changes: Array<{ path: string; kind: string }>;
+      };
+      expect(changesPayload.changes).toHaveLength(1);
+      expect(changesPayload.changes[0]).toMatchObject({
+        path: "ideas/roadmap.md",
+        kind: "added",
+      });
+
+      const diffRes = await fetch(`${base}/__sshell/diff`, {
+        headers: authHeaders,
+      });
+      const diffPayload = (await diffRes.json()) as { diff: string };
+      expect(diffPayload.diff).toContain("+Build native-feeling VM apps");
+
+      // 8. Execute a command inside the live VM via Control API
+      const execRes = await fetch(`${base}/__sshell/exec`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ shell: "uname -s" }),
+      });
+      const execPayload = (await execRes.json()) as {
+        stdout: string;
+        exitCode: number;
+      };
+      expect(execPayload.exitCode).toBe(0);
+      expect(execPayload.stdout.trim()).toBe("Linux");
+
+      // 9. Commit selectively to host disk
+      const commitRes = await fetch(`${base}/__sshell/commit`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ paths: ["ideas/roadmap.md"] }),
+      });
+      expect(commitRes.status).toBe(200);
+      expect(
+        await fsp.readFile(path.join(hostDir, "ideas", "roadmap.md"), "utf8"),
+      ).toContain("Build native-feeling VM apps");
+
+      // Dirty list is now clean
+      const afterCommitRes = await fetch(`${base}/__sshell/changes`, {
+        headers: authHeaders,
+      });
+      const afterCommit = (await afterCommitRes.json()) as { changes: unknown[] };
+      expect(afterCommit.changes).toEqual([]);
+
+      // 10. Delete welcome.md in VM, then discard/rollback via Control API
+      const delRes = await fetch(`${base}/api/note?path=welcome.md`, {
+        method: "DELETE",
+      });
+      expect(delRes.status).toBe(200);
+      const missingRes = await fetch(`${base}/api/note?path=welcome.md`);
+      expect(missingRes.status).toBe(404);
+
+      const discardRes = await fetch(`${base}/__sshell/discard`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "welcome.md" }),
+      });
+      expect(discardRes.status).toBe(200);
+
+      const restoredRes = await fetch(`${base}/api/note?path=welcome.md`);
+      expect(restoredRes.status).toBe(200);
+      expect(await restoredRes.text()).toContain("Host Welcome");
+
+      // 11. MCP tool protocol works against the same live sandbox session
+      const initMsg = await handleMcpMessage(app.session, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+      });
+      expect((initMsg?.result as { serverInfo: { name: string } }).serverInfo.name).toBe(
+        "sshell",
+      );
+
+      const mcpExec = await handleMcpMessage(app.session, {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "sandbox_exec",
+          arguments: { command: "echo mcp-note > agent.md" },
+        },
+      });
+      expect(mcpExec?.error).toBeUndefined();
+
+      const mcpChanges = await handleMcpMessage(app.session, {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "sandbox_changes", arguments: {} },
+      });
+      const mcpText = (
+        mcpChanges?.result as { content: Array<{ text: string }> }
+      ).content[0].text;
+      expect(mcpText).toContain("agent.md");
+    },
+    30_000,
+  );
+});

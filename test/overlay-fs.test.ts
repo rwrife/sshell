@@ -2,7 +2,8 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OverlayFs } from "../src/fs/overlay-fs.js";
+import { commitChanges, commitOverlay, ConflictError } from "../src/fs/commit.js";
+import { OverlayFs, type OverlayChangeEvent } from "../src/fs/overlay-fs.js";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -295,5 +296,133 @@ describe("OverlayFs", () => {
       entryKind: "file",
     });
     expect((changes[0].mode ?? 0) & 0o777).toBe(0o755);
+  });
+
+  it("handles rm -rf dir followed by creating a file at the same path without ENOTDIR on commit", async () => {
+    const overlay = new OverlayFs(hostDir);
+
+    await overlay.remove("/nested/sub/b.txt", false);
+    await overlay.remove("/nested/sub", true);
+    await overlay.remove("/nested/a.txt", false);
+    await overlay.remove("/nested", true);
+
+    const file = await overlay.create("/nested", 0o644);
+    await file.write!(0, enc.encode("now a regular file\n"));
+    await file.close?.();
+
+    const changes = await overlay.collectChanges();
+    expect(changes.map((c) => c.path)).toEqual(["nested"]);
+    expect(changes[0]).toMatchObject({
+      path: "nested",
+      kind: "modified",
+      entryKind: "file",
+      previousEntryKind: "dir",
+    });
+
+    await commitChanges(hostDir, changes);
+    expect(await fsp.readFile(path.join(hostDir, "nested"), "utf8")).toBe(
+      "now a regular file\n",
+    );
+  });
+
+  it("emits live change events and supports instant discardPath and reset", async () => {
+    const overlay = new OverlayFs(hostDir);
+    const events: OverlayChangeEvent[] = [];
+    const unsub = overlay.onChange((ev) => events.push(ev));
+
+    const f = await overlay.create("/draft.md", 0o644);
+    await f.write!(0, enc.encode("# Draft\n"));
+    await f.close?.();
+
+    const mod = await overlay.open("/hello.txt", {
+      read: true,
+      write: true,
+      truncate: true,
+      append: false,
+    });
+    await mod.write!(0, enc.encode("changed\n"));
+    await mod.close?.();
+
+    expect(events.some((e) => e.type === "create" && e.path === "/draft.md")).toBe(
+      true,
+    );
+    expect(events.some((e) => e.type === "write" && e.path === "/hello.txt")).toBe(
+      true,
+    );
+
+    overlay.discardPath("hello.txt");
+    expect(await overlay.readText("/hello.txt")).toBe("hello world\n");
+    expect((await overlay.collectChanges()).map((c) => c.path)).toEqual([
+      "draft.md",
+    ]);
+
+    overlay.reset();
+    expect(await overlay.collectChanges()).toEqual([]);
+    unsub();
+  });
+
+  it("enforces maxUpperBytes memory quota with ENOSPC", async () => {
+    const overlay = new OverlayFs(hostDir, { maxUpperBytes: 100 });
+    const f = await overlay.create("/big.bin", 0o644);
+    await expect(f.write!(0, new Uint8Array(150))).rejects.toMatchObject({
+      code: "ENOSPC",
+    });
+    expect(overlay.getStats().maxUpperBytes).toBe(100);
+  });
+
+  it("supports selective commitOverlay and detects external host conflicts", async () => {
+    const overlay = new OverlayFs(hostDir);
+
+    const a = await overlay.create("/a.md", 0o644);
+    await a.write!(0, enc.encode("note A\n"));
+    await a.close?.();
+
+    const b = await overlay.create("/b.md", 0o644);
+    await b.write!(0, enc.encode("note B\n"));
+    await b.close?.();
+
+    const mod = await overlay.open("/hello.txt", {
+      read: true,
+      write: true,
+      truncate: true,
+      append: false,
+    });
+    await mod.write!(0, enc.encode("sandbox edit\n"));
+    await mod.close?.();
+
+    // Commit only a.md
+    const partial = await commitOverlay(overlay, { paths: ["a.md"] });
+    expect(partial.committedPaths).toEqual(["a.md"]);
+    expect(await fsp.readFile(path.join(hostDir, "a.md"), "utf8")).toBe(
+      "note A\n",
+    );
+    await expect(fsp.stat(path.join(hostDir, "b.md"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect((await overlay.collectChanges()).map((c) => c.path)).toEqual([
+      "b.md",
+      "hello.txt",
+    ]);
+
+    // Simulate external modification to host hello.txt during session
+    await fsp.writeFile(path.join(hostDir, "hello.txt"), "external host edit\n");
+
+    const conflicts = await overlay.detectHostConflicts();
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].path).toBe("hello.txt");
+
+    await expect(
+      commitOverlay(overlay, { paths: ["hello.txt"] }),
+    ).rejects.toThrow(ConflictError);
+
+    // Force commit succeeds
+    const forced = await commitOverlay(overlay, {
+      paths: ["hello.txt"],
+      force: true,
+    });
+    expect(forced.applied).toBe(1);
+    expect(await fsp.readFile(path.join(hostDir, "hello.txt"), "utf8")).toBe(
+      "sandbox edit\n",
+    );
   });
 });

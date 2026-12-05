@@ -6,33 +6,57 @@ import readline from "node:readline/promises";
 import sea from "node:sea";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
+import { runNotesAppCli } from "./apps/notes/index.js";
+import { parseForwardSpec, type ForwardSpec } from "./backend/forward.js";
+import { SandboxSession } from "./backend/session.js";
 import type { DistroName, SandboxBackend } from "./backend/types.js";
 import { UnkernelBackend } from "./backend/unkernel.js";
-import { commitChanges, SecurityError } from "./fs/commit.js";
+import { runMcpServer } from "./control/mcp.js";
+import { startControlServer } from "./control/server.js";
+import {
+  commitChanges,
+  commitOverlay,
+  ConflictError,
+  SecurityError,
+} from "./fs/commit.js";
 import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs, type FsChange } from "./fs/overlay-fs.js";
 
+export type CliMode = "shell" | "app" | "serve" | "mcp";
+
 export interface CliOptions {
+  mode: CliMode;
+  appName?: string;
   distro: DistroName;
   enableNet: boolean;
   dryRun: boolean;
   autoDiscard: boolean;
   workdir: string;
+  port?: number;
+  noOpen: boolean;
+  forwards: ForwardSpec[];
   showHelp: boolean;
   showVersion: boolean;
   command?: string[];
 }
 
-export const HELP_TEXT = `Usage: sshell [options] [-- <command...>]
+export const HELP_TEXT = `Usage:
+  sshell [options] [-- <command...>]
+  sshell app notes [options]     Launch the sandboxed Note Taker desktop UX
+  sshell serve [options]         Run a warm sandbox with Local Control HTTP API
+  sshell mcp [options]           Run sshell as a stdio MCP server for AI agents
 
 Options:
-  --distro <name>     Guest Linux distro: alpine (default) | debian
-  --net               Enable host networking inside the sandbox (off by default)
-  --dry-run           Show diff on exit, never prompt to commit
-  --auto-discard      Exit immediately without prompting; discard all changes
-  --workdir <path>    Host directory to mount (defaults to current working directory)
-  -v, --version       Print version
-  -h, --help          Show help
+  --distro <name>        Guest Linux distro: alpine (default) | debian
+  --net                  Enable host networking inside the sandbox (off by default)
+  --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
+  --port <port>          Host port for "app" or "serve" (defaults to auto-assigned)
+  --no-open              Do not auto-open the native app window for "app notes"
+  --dry-run              Show diff on exit, never prompt to commit
+  --auto-discard         Exit immediately without prompting; discard all changes
+  --workdir <path>       Host directory to mount (defaults to current working directory)
+  -v, --version          Print version
+  -h, --help             Show help
 `;
 
 export function parseCliArgs(
@@ -40,11 +64,14 @@ export function parseCliArgs(
   cwd: string = process.cwd(),
 ): CliOptions {
   const opts: CliOptions = {
+    mode: "shell",
     distro: "alpine",
     enableNet: false,
     dryRun: false,
     autoDiscard: false,
     workdir: cwd,
+    noOpen: false,
+    forwards: [],
     showHelp: false,
     showVersion: false,
   };
@@ -85,6 +112,11 @@ export function parseCliArgs(
       continue;
     }
 
+    if (arg === "--no-open") {
+      opts.noOpen = true;
+      continue;
+    }
+
     if (arg === "--distro" || arg.startsWith("--distro=")) {
       const val =
         arg === "--distro" ? argv[++i] : arg.slice("--distro=".length);
@@ -107,11 +139,57 @@ export function parseCliArgs(
       continue;
     }
 
+    if (arg === "--port" || arg.startsWith("--port=")) {
+      const val = arg === "--port" ? argv[++i] : arg.slice("--port=".length);
+      const port = Number(val);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        throw new Error(`Invalid --port value: ${JSON.stringify(val ?? "")}`);
+      }
+      opts.port = port;
+      continue;
+    }
+
+    if (arg === "--forward" || arg.startsWith("--forward=")) {
+      const val =
+        arg === "--forward" ? argv[++i] : arg.slice("--forward=".length);
+      if (!val) {
+        throw new Error("Missing HOST:GUEST argument for --forward.");
+      }
+      opts.forwards.push(parseForwardSpec(val));
+      continue;
+    }
+
     if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
     }
 
-    // Bare positional tokens treated as command to run
+    // Subcommand dispatch (only when still in default shell mode)
+    if (opts.mode === "shell") {
+      if (arg === "app") {
+        const appName = argv[++i];
+        if (!appName || appName.startsWith("-")) {
+          throw new Error('Missing app name. Try: "sshell app notes"');
+        }
+        opts.mode = "app";
+        opts.appName = appName;
+        continue;
+      }
+      if (arg === "notes") {
+        opts.mode = "app";
+        opts.appName = "notes";
+        continue;
+      }
+      if (arg === "serve") {
+        opts.mode = "serve";
+        continue;
+      }
+      if (arg === "mcp") {
+        opts.mode = "mcp";
+        continue;
+      }
+    }
+
+    // Bare positional tokens treated as guest command to run
     opts.command = argv.slice(i);
     break;
   }
@@ -161,6 +239,73 @@ async function promptCommitDecision(
   }
 }
 
+async function runServeMode(opts: CliOptions, workdir: string): Promise<number> {
+  let resolveDone!: () => void;
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  const overlay = new OverlayFs(workdir);
+  const session = await SandboxSession.start({
+    distro: opts.distro,
+    enableNet: opts.enableNet,
+    fs: overlay,
+  });
+
+  const onSignal = (): void => resolveDone();
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
+  try {
+    for (const spec of opts.forwards) {
+      const fwd = await session.forward(spec.hostPort, spec.guestPort);
+      process.stdout.write(
+        `  Forward:  127.0.0.1:${fwd.hostPort} -> guest:${fwd.guestPort}\n`,
+      );
+    }
+
+    const server = await startControlServer({
+      session,
+      port: opts.port ?? 0,
+      onShutdownRequested: () => resolveDone(),
+    });
+
+    process.stdout.write(
+      `sshell control server running (${opts.distro}, ${opts.enableNet ? "net on" : "offline"})\n` +
+        `  API URL:  ${server.url}/__sshell/status\n` +
+        `  Token:    ${server.token}\n` +
+        `  Workdir:  ${workdir}\n` +
+        `  Press Ctrl+C to stop.\n`,
+    );
+
+    try {
+      await done;
+    } finally {
+      await server.close();
+    }
+    return 0;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    await session.stop();
+  }
+}
+
+async function runMcpMode(opts: CliOptions, workdir: string): Promise<number> {
+  const overlay = new OverlayFs(workdir);
+  const session = await SandboxSession.start({
+    distro: opts.distro,
+    enableNet: opts.enableNet,
+    fs: overlay,
+  });
+  try {
+    await runMcpServer(session);
+    return 0;
+  } finally {
+    await session.stop();
+  }
+}
+
 export async function runCli(
   argv: string[],
   deps: { backend?: SandboxBackend } = {},
@@ -199,6 +344,53 @@ export async function runCli(
     return 1;
   }
 
+  // Built-in apps
+  if (opts.mode === "app") {
+    if (opts.appName === "notes") {
+      try {
+        return await runNotesAppCli({
+          workdir,
+          distro: opts.distro,
+          enableNet: opts.enableNet,
+          port: opts.port,
+          noOpen: opts.noOpen,
+        });
+      } catch (err) {
+        process.stderr.write(
+          `sshell: app error: ${err instanceof Error ? err.message : String(err)}\n`,
+        );
+        return 1;
+      }
+    }
+    process.stderr.write(
+      `sshell: unknown app ${JSON.stringify(opts.appName)}. Available apps: notes\n`,
+    );
+    return 2;
+  }
+
+  if (opts.mode === "serve") {
+    try {
+      return await runServeMode(opts, workdir);
+    } catch (err) {
+      process.stderr.write(
+        `sshell: serve error: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
+      return 1;
+    }
+  }
+
+  if (opts.mode === "mcp") {
+    try {
+      return await runMcpMode(opts, workdir);
+    } catch (err) {
+      process.stderr.write(
+        `sshell: mcp error: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
+      return 1;
+    }
+  }
+
+  // Standard interactive / command shell mode
   const overlay = new OverlayFs(workdir);
   const backend = deps.backend ?? new UnkernelBackend();
 
@@ -209,6 +401,7 @@ export async function runCli(
       enableNet: opts.enableNet,
       fs: overlay,
       command: opts.command,
+      forwards: opts.forwards.length > 0 ? opts.forwards : undefined,
     });
   } catch (err) {
     process.stderr.write(
@@ -229,6 +422,15 @@ export async function runCli(
 
   process.stdout.write(`\n${formatSummary(changes)}\n`);
 
+  const conflicts = await overlay.detectHostConflicts(changes);
+  if (conflicts.length > 0) {
+    process.stderr.write(
+      `\nWarning: ${conflicts.length} file(s) changed externally on host during this session:\n` +
+        conflicts.map((c) => `  ! ${c.path}: ${c.reason}`).join("\n") +
+        "\n",
+    );
+  }
+
   if (opts.dryRun) {
     const diffText = formatChangesDiff(changes);
     if (diffText) {
@@ -245,16 +447,19 @@ export async function runCli(
   }
 
   try {
-    const result = await commitChanges(workdir, changes);
+    const result =
+      conflicts.length > 0
+        ? await commitChanges(workdir, changes)
+        : await commitOverlay(overlay);
     process.stdout.write(
       `Committed ${result.applied} change${result.applied === 1 ? "" : "s"} to ${workdir} ` +
         `(+${result.added} ~${result.modified} -${result.deleted}).\n`,
     );
     return exitCode;
   } catch (err) {
-    if (err instanceof SecurityError) {
+    if (err instanceof SecurityError || err instanceof ConflictError) {
       process.stderr.write(
-        `\nsshell: SECURITY ERROR — commit aborted, host disk untouched:\n  ${err.message}\n`,
+        `\nsshell: COMMIT ABORTED — host disk untouched:\n  ${err.message}\n`,
       );
       return 1;
     }
@@ -279,7 +484,9 @@ function isMainModule(): boolean {
     return entryReal === selfReal;
   } catch {
     try {
-      return path.resolve(entry) === path.resolve(fileURLToPath(import.meta.url));
+      return (
+        path.resolve(entry) === path.resolve(fileURLToPath(import.meta.url))
+      );
     } catch {
       return false;
     }

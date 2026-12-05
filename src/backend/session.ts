@@ -1,0 +1,356 @@
+import fs from "node:fs";
+import path from "node:path";
+import sea from "node:sea";
+import { fileURLToPath } from "node:url";
+import {
+  bundledKernelUrl,
+  createKernel,
+  defaultCacheDir,
+  directBackend,
+  fetchDistro,
+  RELEASE_REPO,
+  type CommandsOption,
+  type ExecOptions,
+  type ExecResult,
+  type FetchDistroOptions,
+  type FetchDistroProgress,
+  type FsSource,
+  type HostCommand,
+  type KernelInstance,
+  type KernelSource,
+  type Mount,
+  type MountOptions,
+  type PipeOptions,
+  type Pty,
+  type PtyOptions,
+  type Subprocess,
+} from "unkernel";
+import unkernelPkg from "unkernel/package.json" with { type: "json" };
+import type { OverlayFs } from "../fs/overlay-fs.js";
+import { GUEST_WORK_DIR } from "../utils/paths.js";
+import { forwardPort, type PortForward } from "./forward.js";
+import type { DistroName } from "./types.js";
+
+export interface ExtraMount {
+  guestPath: string;
+  fs: FsSource;
+  options?: MountOptions;
+}
+
+export interface SandboxSessionOptions {
+  distro: DistroName;
+  enableNet: boolean;
+  fs: OverlayFs;
+  extraMounts?: ExtraMount[];
+  commands?: CommandsOption;
+}
+
+function isSeaRuntime(): boolean {
+  try {
+    return sea.isSea();
+  } catch {
+    return false;
+  }
+}
+
+function resolveKernelSource(): KernelSource | undefined {
+  if (isSeaRuntime()) {
+    return new Uint8Array(sea.getRawAsset("unkernel.wasm"));
+  }
+
+  try {
+    const defaultPath = fileURLToPath(bundledKernelUrl);
+    if (fs.existsSync(defaultPath)) {
+      return undefined;
+    }
+  } catch {
+    // Fall through to local node_modules resolution
+  }
+
+  const candidate = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../node_modules/unkernel/dist/unkernel.wasm",
+  );
+  if (fs.existsSync(candidate)) {
+    return candidate;
+  }
+  return undefined;
+}
+
+function isRunningFromUnkernelPackage(): boolean {
+  if (isSeaRuntime()) return false;
+  try {
+    const pkgPath = fileURLToPath(new URL("../package.json", bundledKernelUrl));
+    if (!fs.existsSync(pkgPath)) return false;
+    const parsed = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+      name?: string;
+    };
+    return parsed.name === "unkernel";
+  } catch {
+    return false;
+  }
+}
+
+function findCachedDistroImage(distro: string): string | undefined {
+  try {
+    const cacheRoot = defaultCacheDir();
+    const versionDir = path.join(cacheRoot, `v${unkernelPkg.version}`);
+    for (const ext of ["erofs", "ext4"]) {
+      const candidate = path.join(versionDir, `${distro}.${ext}`);
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  } catch {
+    // Ignore cache directory lookup errors
+  }
+  return undefined;
+}
+
+function createDistroProgressHandler(): {
+  onProgress: (p: FetchDistroProgress) => void;
+  finish: () => void;
+} {
+  let printedDownload = false;
+  let lastPct = -1;
+
+  const onProgress = (p: FetchDistroProgress): void => {
+    if (p.stage === "download" && p.loaded !== undefined) {
+      printedDownload = true;
+      if (p.total && p.total > 0) {
+        const pct = Math.min(100, Math.floor((p.loaded / p.total) * 100));
+        if (pct !== lastPct) {
+          lastPct = pct;
+          const mbLoaded = (p.loaded / (1024 * 1024)).toFixed(1);
+          const mbTotal = (p.total / (1024 * 1024)).toFixed(1);
+          process.stderr.write(
+            `\rDownloading ${p.name} image... ${pct}% (${mbLoaded}/${mbTotal} MiB)`,
+          );
+        }
+      }
+    } else if (p.stage === "done" && printedDownload) {
+      process.stderr.write("\r\x1b[2K");
+      printedDownload = false;
+    }
+  };
+
+  const finish = (): void => {
+    if (printedDownload) {
+      process.stderr.write("\n");
+      printedDownload = false;
+    }
+  };
+
+  return { onProgress, finish };
+}
+
+/**
+ * Long-lived warm unkernel VM session with Copy-on-Write OverlayFs, concurrent
+ * exec/PTY support, zero-network vsock TCP port forwarding, and host commands.
+ */
+export class SandboxSession {
+  readonly vm: KernelInstance;
+  readonly fs: OverlayFs;
+  readonly distro: DistroName;
+  readonly enableNet: boolean;
+  private readonly mounts: Mount[] = [];
+  private readonly forwards: PortForward[] = [];
+  private stopped = false;
+
+  private constructor(
+    vm: KernelInstance,
+    overlay: OverlayFs,
+    distro: DistroName,
+    enableNet: boolean,
+  ) {
+    this.vm = vm;
+    this.fs = overlay;
+    this.distro = distro;
+    this.enableNet = enableNet;
+  }
+
+  static async start(options: SandboxSessionOptions): Promise<SandboxSession> {
+    const progress = createDistroProgressHandler();
+    const fetchOpts: FetchDistroOptions = {
+      onProgress: progress.onProgress,
+    };
+
+    const standalone = !isRunningFromUnkernelPackage();
+    let distroPath: string | undefined;
+
+    if (standalone && !process.env.UNKERNEL_RELEASE_URL) {
+      distroPath = findCachedDistroImage(options.distro);
+    }
+
+    if (!distroPath) {
+      if (standalone && !process.env.UNKERNEL_RELEASE_URL) {
+        fetchOpts.releaseUrl = `https://github.com/${RELEASE_REPO}/releases/download/v${unkernelPkg.version}/`;
+        fetchOpts.local = false;
+      }
+      try {
+        distroPath = await fetchDistro(options.distro, fetchOpts);
+      } finally {
+        progress.finish();
+      }
+    }
+
+    const kernelSource = resolveKernelSource();
+    const vm = await createKernel({
+      ...(kernelSource ? { kernel: kernelSource } : {}),
+      distro: distroPath,
+      // Offline by default: omit net unless explicitly enabled
+      ...(options.enableNet ? { net: directBackend() } : {}),
+      ...(options.commands ? { commands: options.commands } : {}),
+    });
+
+    const session = new SandboxSession(
+      vm,
+      options.fs,
+      options.distro,
+      options.enableNet,
+    );
+
+    try {
+      const workMount = await vm.mount(GUEST_WORK_DIR, options.fs);
+      session.mounts.push(workMount);
+
+      if (options.extraMounts) {
+        for (const extra of options.extraMounts) {
+          const m = await vm.mount(extra.guestPath, extra.fs, extra.options);
+          session.mounts.push(m);
+        }
+      }
+
+      return session;
+    } catch (err) {
+      await session.stop();
+      throw err;
+    }
+  }
+
+  async exec(
+    file: string,
+    args: readonly string[] = [],
+    opts: ExecOptions = {},
+  ): Promise<ExecResult<string>> {
+    return await this.vm.exec(file, args, {
+      ...opts,
+      cwd: opts.cwd ?? GUEST_WORK_DIR,
+      encoding: "utf8",
+    });
+  }
+
+  async spawnPty(
+    file?: string,
+    args?: readonly string[],
+    opts: PtyOptions = {},
+  ): Promise<Pty> {
+    return await this.vm.spawn(file, args, {
+      ...opts,
+      pty: true,
+      cwd: opts.cwd ?? GUEST_WORK_DIR,
+    });
+  }
+
+  async spawnPipes(
+    file: string,
+    args: readonly string[] = [],
+    opts: Omit<PipeOptions, "pty"> = {},
+  ): Promise<Subprocess> {
+    return await this.vm.spawn(file, args, {
+      ...opts,
+      pty: false,
+      cwd: opts.cwd ?? GUEST_WORK_DIR,
+    });
+  }
+
+  /**
+   * Send an HTTP/1.1 request directly to a server listening on the guest's
+   * loopback (`127.0.0.1:<guestPort>`) over vsock (works offline).
+   */
+  async fetchGuest(
+    guestPort: number,
+    urlPath: string,
+    init?: RequestInit,
+  ): Promise<Response> {
+    const normalizedPath = urlPath.startsWith("/") ? urlPath : `/${urlPath}`;
+    return await this.vm.fetch(
+      `http://127.0.0.1:${guestPort}${normalizedPath}`,
+      init,
+    );
+  }
+
+  /** Forward host `127.0.0.1:<hostPort>` to guest `127.0.0.1:<guestPort>` over vsock. */
+  async forward(hostPort: number, guestPort: number): Promise<PortForward> {
+    const fwd = await forwardPort(this.vm, hostPort, guestPort);
+    this.forwards.push(fwd);
+    return fwd;
+  }
+
+  /** Register an opt-in host bridge command at `/run/kw/bin/<name>` inside the guest. */
+  async addCommand(name: string, handler: HostCommand): Promise<void> {
+    await this.vm.addCommand(name, handler);
+  }
+
+  /**
+   * Drop Linux guest VFS dentry/inode/page caches so host-side OverlayFs
+   * rollbacks (`reset` / `discardPath`) are immediately visible in the guest
+   * without waiting for 9p's 1-second `metatimeout` window.
+   */
+  async dropGuestFsCache(): Promise<void> {
+    await this.vm
+      .exec("/bin/sh", ["-c", "echo 3 > /proc/sys/vm/drop_caches"], {
+        user: "root",
+        timeout: 2000,
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Poll a guest TCP port over vsock until a guest service begins accepting
+   * connections, or reject after `timeoutMs`.
+   */
+  async waitForPort(guestPort: number, timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.stopped) {
+        throw new Error("Sandbox session stopped while waiting for guest port");
+      }
+      try {
+        const sock = await this.vm.connect(guestPort, { timeout: 500 });
+        sock.close();
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, 80));
+      }
+    }
+    throw new Error(
+      `Timed out after ${timeoutMs}ms waiting for guest service on port ${guestPort}`,
+    );
+  }
+
+  getActiveForwards(): Array<{ hostPort: number; guestPort: number }> {
+    return this.forwards.map((f) => ({
+      hostPort: f.hostPort,
+      guestPort: f.guestPort,
+    }));
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true;
+
+    await Promise.all(this.forwards.map((f) => f.close().catch(() => {})));
+    this.forwards.length = 0;
+
+    for (const m of [...this.mounts].reverse()) {
+      if (m.mounted) {
+        await m.unmount({ timeout: 2000 }).catch(() => {});
+      }
+    }
+    this.mounts.length = 0;
+
+    this.vm.stop({ code: 0, reason: "sshell session ended" });
+    await this.vm.exited.catch(() => {});
+  }
+}

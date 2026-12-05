@@ -1,0 +1,437 @@
+import crypto from "node:crypto";
+import http from "node:http";
+import type { SandboxSession } from "../backend/session.js";
+import { commitOverlay, ConflictError, SecurityError } from "../fs/commit.js";
+import { formatChangesDiff, formatSummary, isBinaryBuffer } from "../fs/diff.js";
+
+export interface ControlServerOptions {
+  session: SandboxSession;
+  /** Host port to bind on 127.0.0.1 (0 = ephemeral OS-assigned port) */
+  port?: number;
+  /** Optional guest HTTP port to proxy non-control routes to over vsock */
+  guestPort?: number;
+  /** Optional callback triggered when POST /__sshell/shutdown is invoked */
+  onShutdownRequested?: () => void;
+}
+
+export interface ControlServer {
+  readonly port: number;
+  readonly token: string;
+  /** Base URL on 127.0.0.1 without token */
+  readonly url: string;
+  /** Authenticated launch URL for opening in a native app window / browser */
+  readonly launchUrl: string;
+  close(): Promise<void>;
+}
+
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
+
+async function readRequestBody(req: http.IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+    total += buf.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      throw new Error("Request body too large");
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    out[key] = decodeURIComponent(val);
+  }
+  return out;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const ba = Buffer.from(a, "utf8");
+  const bb = Buffer.from(b, "utf8");
+  if (ba.byteLength !== bb.byteLength) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  payload: unknown,
+): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Length": Buffer.byteLength(body),
+  });
+  res.end(body);
+}
+
+/**
+ * Start a localhost-only Host Control & App Proxy server.
+ *
+ * - Control endpoints under `/__sshell/*` require the per-session secret token
+ *   (via Bearer header, `X-SShell-Token`, query `?token=`, or SameSite=Strict cookie).
+ * - When `guestPort` is set, all other routes are proxied straight into the
+ *   isolated Linux guest over `vsock` (`vm.fetch`) with zero host network required.
+ */
+export async function startControlServer(
+  options: ControlServerOptions,
+): Promise<ControlServer> {
+  const { session, guestPort, onShutdownRequested } = options;
+  const token = crypto.randomBytes(24).toString("hex");
+  const sseClients = new Set<http.ServerResponse>();
+
+  const broadcastEvent = (eventName: string, data: unknown): void => {
+    const frame = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const client of sseClients) {
+      if (!client.writableEnded) {
+        client.write(frame);
+      }
+    }
+  };
+
+  const unsubscribeFs = session.fs.onChange((event) => {
+    broadcastEvent("fs-change", event);
+  });
+
+  const heartbeat = setInterval(() => {
+    for (const client of sseClients) {
+      if (!client.writableEnded) {
+        client.write(": ping\n\n");
+      }
+    }
+  }, 20_000);
+  heartbeat.unref();
+
+  const isAuthorized = (req: http.IncomingMessage, urlObj: URL): boolean => {
+    const authHeader = req.headers.authorization;
+    if (authHeader?.startsWith("Bearer ")) {
+      if (timingSafeEqualStr(authHeader.slice(7).trim(), token)) return true;
+    }
+    const tokenHeader = req.headers["x-sshell-token"];
+    if (
+      typeof tokenHeader === "string" &&
+      timingSafeEqualStr(tokenHeader.trim(), token)
+    ) {
+      return true;
+    }
+    const queryToken = urlObj.searchParams.get("token");
+    if (queryToken && timingSafeEqualStr(queryToken, token)) {
+      return true;
+    }
+    const cookies = parseCookies(req.headers.cookie);
+    if (cookies.sshell_token && timingSafeEqualStr(cookies.sshell_token, token)) {
+      return true;
+    }
+    return false;
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const method = (req.method ?? "GET").toUpperCase();
+    const rawUrl = req.url ?? "/";
+    const urlObj = new URL(rawUrl, "http://127.0.0.1");
+
+    // Exchange one-time ?token= launch URL for an HttpOnly SameSite=Strict cookie
+    // and redirect to the clean URL so the browser address bar stays tidy.
+    if (
+      method === "GET" &&
+      !urlObj.pathname.startsWith("/__sshell/") &&
+      urlObj.searchParams.has("token")
+    ) {
+      const provided = urlObj.searchParams.get("token") ?? "";
+      if (timingSafeEqualStr(provided, token)) {
+        urlObj.searchParams.delete("token");
+        const cleanLocation = urlObj.pathname + (urlObj.search || "");
+        res.writeHead(302, {
+          "Set-Cookie": `sshell_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`,
+          Location: cleanLocation || "/",
+          "Cache-Control": "no-store",
+        });
+        res.end();
+        return;
+      }
+    }
+
+    // ---- Host Control Plane (/ __sshell/*) ----
+    if (urlObj.pathname.startsWith("/__sshell/")) {
+      if (!isAuthorized(req, urlObj)) {
+        sendJson(res, 401, { error: "Unauthorized: valid sshell token required" });
+        return;
+      }
+
+      try {
+        if (method === "GET" && urlObj.pathname === "/__sshell/status") {
+          const changes = await session.fs.collectChanges();
+          sendJson(res, 200, {
+            distro: session.distro,
+            workdir: session.fs.hostDir,
+            enableNet: session.enableNet,
+            stats: session.fs.getStats(),
+            forwards: session.getActiveForwards(),
+            changeCount: changes.length,
+          });
+          return;
+        }
+
+        if (method === "GET" && urlObj.pathname === "/__sshell/changes") {
+          const changes = await session.fs.collectChanges();
+          const conflicts = await session.fs.detectHostConflicts(changes);
+          sendJson(res, 200, {
+            workdir: session.fs.hostDir,
+            stats: session.fs.getStats(),
+            conflicts,
+            changes: changes.map((c) => ({
+              path: c.path,
+              kind: c.kind,
+              entryKind: c.entryKind,
+              size: c.content?.byteLength ?? 0,
+              originalSize: c.originalContent?.byteLength ?? 0,
+              binary:
+                c.entryKind === "file" &&
+                (c.content
+                  ? isBinaryBuffer(c.content)
+                  : c.originalContent
+                    ? isBinaryBuffer(c.originalContent)
+                    : false),
+            })),
+          });
+          return;
+        }
+
+        if (method === "GET" && urlObj.pathname === "/__sshell/diff") {
+          const targetPath = urlObj.searchParams.get("path");
+          const allChanges = await session.fs.collectChanges();
+          const filtered = targetPath
+            ? allChanges.filter((c) => c.path === targetPath.replace(/^\/+/, ""))
+            : allChanges;
+          sendJson(res, 200, {
+            summary: formatSummary(filtered, { color: false }),
+            diff: formatChangesDiff(filtered, { color: false }),
+            count: filtered.length,
+          });
+          return;
+        }
+
+        if (method === "GET" && urlObj.pathname === "/__sshell/events") {
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+            Connection: "keep-alive",
+          });
+          res.write(`event: ready\ndata: ${JSON.stringify({ workdir: session.fs.hostDir })}\n\n`);
+          sseClients.add(res);
+          req.on("close", () => {
+            sseClients.delete(res);
+          });
+          return;
+        }
+
+        if (method === "POST" && urlObj.pathname === "/__sshell/commit") {
+          const raw = await readRequestBody(req);
+          const body = raw.byteLength
+            ? (JSON.parse(raw.toString("utf8")) as {
+                paths?: string[];
+                force?: boolean;
+              })
+            : {};
+          try {
+            const result = await commitOverlay(session.fs, {
+              paths: body.paths,
+              force: body.force,
+            });
+            sendJson(res, 200, { ok: true, result });
+          } catch (err) {
+            if (err instanceof ConflictError) {
+              sendJson(res, 409, {
+                error: "conflict",
+                message: err.message,
+                conflicts: err.conflicts,
+              });
+              return;
+            }
+            if (err instanceof SecurityError) {
+              sendJson(res, 403, {
+                error: "security",
+                message: err.message,
+              });
+              return;
+            }
+            throw err;
+          }
+          return;
+        }
+
+        if (method === "POST" && urlObj.pathname === "/__sshell/discard") {
+          const raw = await readRequestBody(req);
+          const body = raw.byteLength
+            ? (JSON.parse(raw.toString("utf8")) as { path?: string })
+            : {};
+          if (body.path) {
+            session.fs.discardPath(body.path);
+          } else {
+            session.fs.reset();
+          }
+          await session.dropGuestFsCache();
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (method === "POST" && urlObj.pathname === "/__sshell/exec") {
+          const raw = await readRequestBody(req);
+          const body = raw.byteLength
+            ? (JSON.parse(raw.toString("utf8")) as {
+                cmd?: string;
+                args?: string[];
+                shell?: string;
+                cwd?: string;
+              })
+            : {};
+          let result;
+          if (typeof body.shell === "string") {
+            result = await session.exec("/bin/sh", ["-c", body.shell], {
+              cwd: body.cwd,
+            });
+          } else if (typeof body.cmd === "string" && body.cmd.length > 0) {
+            result = await session.exec(body.cmd, body.args ?? [], {
+              cwd: body.cwd,
+            });
+          } else {
+            sendJson(res, 400, {
+              error: 'Provide either "shell" (string) or "cmd" (string)',
+            });
+            return;
+          }
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (method === "POST" && urlObj.pathname === "/__sshell/shutdown") {
+          sendJson(res, 200, { ok: true });
+          if (onShutdownRequested) {
+            setTimeout(onShutdownRequested, 50);
+          }
+          return;
+        }
+
+        sendJson(res, 404, { error: "Unknown control endpoint" });
+      } catch (err) {
+        sendJson(res, 500, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    // ---- Proxy to Guest App over vsock ----
+    if (guestPort !== undefined) {
+      try {
+        const hasBody = method !== "GET" && method !== "HEAD";
+        const reqBody = hasBody ? await readRequestBody(req) : undefined;
+        const headers: Record<string, string> = {};
+        for (const [k, v] of Object.entries(req.headers)) {
+          if (!v) continue;
+          const lower = k.toLowerCase();
+          if (
+            lower === "host" ||
+            lower === "connection" ||
+            lower === "cookie" ||
+            lower === "authorization" ||
+            lower === "x-sshell-token" ||
+            lower === "content-length" ||
+            lower === "transfer-encoding"
+          ) {
+            continue;
+          }
+          headers[k] = Array.isArray(v) ? v.join(", ") : v;
+        }
+
+        const guestRes = await session.fetchGuest(guestPort, rawUrl, {
+          method,
+          headers,
+          body: reqBody ? new Uint8Array(reqBody) : undefined,
+        });
+
+        const resBuf = Buffer.from(await guestRes.arrayBuffer());
+        const outHeaders: Record<string, string> = {};
+        guestRes.headers.forEach((value, key) => {
+          const lower = key.toLowerCase();
+          if (lower === "transfer-encoding" || lower === "connection") return;
+          outHeaders[key] = value;
+        });
+        outHeaders["content-length"] = String(resBuf.byteLength);
+        outHeaders["cache-control"] ??= "no-store";
+
+        res.writeHead(guestRes.status, outHeaders);
+        res.end(resBuf);
+      } catch (err) {
+        sendJson(res, 502, {
+          error: `Guest app unreachable on port ${guestPort}: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      }
+      return;
+    }
+
+    sendJson(res, 200, {
+      name: "sshell",
+      status: "running",
+      workdir: session.fs.hostDir,
+      endpoints: [
+        "GET /__sshell/status",
+        "GET /__sshell/changes",
+        "GET /__sshell/diff",
+        "GET /__sshell/events",
+        "POST /__sshell/commit",
+        "POST /__sshell/discard",
+        "POST /__sshell/exec",
+      ],
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(options.port ?? 0, "127.0.0.1");
+  });
+
+  const addr = server.address();
+  const actualPort = addr && typeof addr === "object" ? addr.port : 0;
+  const url = `http://127.0.0.1:${actualPort}`;
+  const launchUrl = `${url}/?token=${token}`;
+
+  let closed = false;
+  return {
+    port: actualPort,
+    token,
+    url,
+    launchUrl,
+    async close() {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      unsubscribeFs();
+      for (const client of sseClients) {
+        client.end();
+      }
+      sseClients.clear();
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    },
+  };
+}
