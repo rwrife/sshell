@@ -34,6 +34,7 @@ export interface CliOptions {
   workdir: string;
   port?: number;
   noOpen: boolean;
+  preferBrowser: boolean;
   forwards: ForwardSpec[];
   showHelp: boolean;
   showVersion: boolean;
@@ -50,7 +51,8 @@ Options:
   --distro <name>        Guest Linux distro: alpine (default) | debian
   --net                  Enable host networking inside the sandbox (off by default)
   --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
-  --port <port>          Host port for "app" or "serve" (defaults to auto-assigned)
+  --port <port>          Host port for "app" or "serve" (app notes defaults to 4321)
+  --browser              Open in default browser instead of native app window (for PWA install)
   --no-open              Do not auto-open the native app window for "app notes"
   --dry-run              Show diff on exit, never prompt to commit
   --auto-discard         Exit immediately without prompting; discard all changes
@@ -71,6 +73,7 @@ export function parseCliArgs(
     autoDiscard: false,
     workdir: cwd,
     noOpen: false,
+    preferBrowser: false,
     forwards: [],
     showHelp: false,
     showVersion: false,
@@ -114,6 +117,11 @@ export function parseCliArgs(
 
     if (arg === "--no-open") {
       opts.noOpen = true;
+      continue;
+    }
+
+    if (arg === "--browser") {
+      opts.preferBrowser = true;
       continue;
     }
 
@@ -354,6 +362,7 @@ export async function runCli(
           enableNet: opts.enableNet,
           port: opts.port,
           noOpen: opts.noOpen,
+          preferBrowser: opts.preferBrowser,
         });
       } catch (err) {
         process.stderr.write(

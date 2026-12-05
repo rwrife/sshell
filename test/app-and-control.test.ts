@@ -98,11 +98,33 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         Authorization: `Bearer ${app.server.token}`,
       };
 
-      // 1. Serves HTML UX directly from inside the Linux VM
+      // 1. Serves HTML UX + PWA assets directly from inside the Linux VM
       const htmlRes = await fetch(`${base}/`);
       expect(htmlRes.status).toBe(200);
       const html = await htmlRes.text();
       expect(html).toContain("SShell Notes");
+      expect(html).toContain("/manifest.webmanifest");
+
+      const manifestRes = await fetch(`${base}/manifest.webmanifest`);
+      expect(manifestRes.status).toBe(200);
+      const manifest = (await manifestRes.json()) as {
+        name: string;
+        display: string;
+        icons: unknown[];
+      };
+      expect(manifest.name).toBe("SShell Notes");
+      expect(manifest.display).toBe("standalone");
+      expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
+
+      const swRes = await fetch(`${base}/sw.js`);
+      expect(swRes.status).toBe(200);
+      expect(await swRes.text()).toContain("serviceWorker" in globalThis ? "fetch" : "fetch");
+
+      const iconPngRes = await fetch(`${base}/icon-192.png`);
+      expect(iconPngRes.status).toBe(200);
+      const iconBytes = new Uint8Array(await iconPngRes.arrayBuffer());
+      // Valid PNG signature: 89 50 4E 47
+      expect(Array.from(iconBytes.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
 
       // 2. Guest VM info endpoint reports real Linux kernel
       const infoRes = await fetch(`${base}/api/info`);

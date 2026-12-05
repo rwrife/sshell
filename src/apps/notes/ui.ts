@@ -8,6 +8,13 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#0f1117" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="SShell Notes" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="icon" type="image/svg+xml" href="/icon.svg" />
+<link rel="apple-touch-icon" href="/icon-192.png" />
 <title>SShell Notes — Sandboxed Note Taker</title>
 <style>
   :root {
@@ -239,6 +246,22 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
     box-shadow: 0 8px 24px rgba(0,0,0,0.35); border-radius: 8px; padding: 8px 14px;
     font-size: 13px; z-index: 50; transition: opacity 0.2s;
   }
+
+  /* Native In-App Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center;
+    z-index: 60; padding: 16px;
+  }
+  .modal-card {
+    width: 100%; max-width: 420px; background: var(--bg-elev);
+    border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(0,0,0,0.45); padding: 18px; display: flex;
+    flex-direction: column; gap: 12px;
+  }
+  .modal-title { font-weight: 600; font-size: 15px; color: var(--text); }
+  .modal-message { font-size: 13px; color: var(--text-muted); line-height: 1.5; white-space: pre-wrap; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -253,6 +276,7 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
       </span>
     </div>
     <div class="top-actions">
+      <button id="btnInstallApp" class="primary hidden" title="Install as standalone desktop PWA">Install App</button>
       <button id="btnViewEdit" title="Editor only">Edit</button>
       <button id="btnViewSplit" class="active" title="Split editor + preview">Split</button>
       <button id="btnViewPreview" title="Preview only">Preview</button>
@@ -339,6 +363,18 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
 
 <div id="toast" class="toast hidden"></div>
 
+<div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <form id="modalForm" class="modal-card">
+    <div id="modalTitle" class="modal-title"></div>
+    <div id="modalMessage" class="modal-message hidden"></div>
+    <input id="modalInput" class="input hidden" type="text" autocomplete="off" />
+    <div class="modal-actions">
+      <button type="button" id="modalCancel">Cancel</button>
+      <button type="submit" id="modalConfirm" class="primary">OK</button>
+    </div>
+  </form>
+</div>
+
 <script>
 (() => {
   const state = {
@@ -363,6 +399,72 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
     t.classList.remove("hidden");
     clearTimeout(t._timer);
     t._timer = setTimeout(() => t.classList.add("hidden"), 2600);
+  }
+
+  function showModal({ title, message, inputValue, confirmText = "OK", danger = false }) {
+    return new Promise((resolve) => {
+      const backdrop = $("modalBackdrop");
+      const form = $("modalForm");
+      const input = $("modalInput");
+      const msgEl = $("modalMessage");
+      const okBtn = $("modalConfirm");
+      const cancelBtn = $("modalCancel");
+
+      $("modalTitle").textContent = title;
+      if (message) {
+        msgEl.textContent = message;
+        msgEl.classList.remove("hidden");
+      } else {
+        msgEl.classList.add("hidden");
+      }
+
+      const isPrompt = inputValue !== undefined;
+      if (isPrompt) {
+        input.value = inputValue;
+        input.classList.remove("hidden");
+      } else {
+        input.classList.add("hidden");
+      }
+
+      okBtn.textContent = confirmText;
+      okBtn.className = danger ? "danger" : "primary";
+      backdrop.classList.remove("hidden");
+
+      const finish = (val) => {
+        backdrop.classList.add("hidden");
+        form.onsubmit = null;
+        cancelBtn.onclick = null;
+        backdrop.onclick = null;
+        window.removeEventListener("keydown", onEsc, true);
+        resolve(val);
+      };
+
+      const onEsc = (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          finish(isPrompt ? null : false);
+        }
+      };
+
+      window.addEventListener("keydown", onEsc, true);
+      cancelBtn.onclick = () => finish(isPrompt ? null : false);
+      backdrop.onclick = (e) => {
+        if (e.target === backdrop) finish(isPrompt ? null : false);
+      };
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        finish(isPrompt ? input.value : true);
+      };
+
+      setTimeout(() => {
+        if (isPrompt) {
+          input.focus();
+          input.select();
+        } else {
+          okBtn.focus();
+        }
+      }, 10);
+    });
   }
 
   function escapeHtml(str) {
@@ -562,7 +664,12 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
   async function createNote(defaultName, initialText) {
     let name = defaultName;
     if (!name) {
-      name = prompt("New note filename (e.g. notes.md or ideas/app.md):", "note-" + new Date().toISOString().slice(0, 10) + ".md");
+      name = await showModal({
+        title: "New Note",
+        message: "Enter a filename (subfolders like ideas/plan.md are supported):",
+        inputValue: "note-" + new Date().toISOString().slice(0, 10) + ".md",
+        confirmText: "Create",
+      });
       if (!name) return;
     }
     name = name.trim().replace(/^\\/+/, "");
@@ -583,7 +690,11 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
 
   async function renameActiveNote() {
     if (!state.activePath) return;
-    const next = prompt("Rename note to:", state.activePath);
+    const next = await showModal({
+      title: "Rename Note",
+      inputValue: state.activePath,
+      confirmText: "Rename",
+    });
     if (!next || next.trim() === state.activePath) return;
     let clean = next.trim().replace(/^\\/+/, "");
     if (!/\\.(md|txt)$/i.test(clean)) clean += ".md";
@@ -603,7 +714,13 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
 
   async function deleteActiveNote() {
     if (!state.activePath) return;
-    if (!confirm("Delete " + state.activePath + " inside sandbox? (Host disk is untouched until committed)")) return;
+    const ok = await showModal({
+      title: "Delete Note",
+      message: "Delete " + state.activePath + " inside the sandbox VM?\\n(Your host disk stays untouched until committed.)",
+      confirmText: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     const target = state.activePath;
     const res = await api("/api/note?path=" + encodeURIComponent(target), { method: "DELETE" });
     if (!res.ok) {
@@ -798,7 +915,13 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
   $("btnCloseDrawer").onclick = () => $("changesDrawer").classList.add("hidden");
 
   $("btnDiscardAll").onclick = async () => {
-    if (!confirm("Discard ALL uncommitted changes and restore host disk state?")) return;
+    const ok = await showModal({
+      title: "Discard All Changes",
+      message: "Discard ALL uncommitted changes and restore host disk state?",
+      confirmText: "Discard All",
+      danger: true,
+    });
+    if (!ok) return;
     await api("/__sshell/discard", { method: "POST", body: JSON.stringify({}) });
     await refreshAfterHostSync("Discarded all uncommitted changes");
   };
@@ -815,7 +938,13 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
     });
     if (res.status === 409) {
       const data = await res.json();
-      if (confirm("External host file conflicts detected:\\n" + data.message + "\\n\\nForce overwrite host disk?")) {
+      const forceOk = await showModal({
+        title: "Host File Conflict",
+        message: "External host file changes detected:\\n" + data.message + "\\n\\nForce overwrite host disk?",
+        confirmText: "Force Commit",
+        danger: true,
+      });
+      if (forceOk) {
         const retry = await api("/__sshell/commit", {
           method: "POST",
           body: JSON.stringify({ paths, force: true }),
@@ -867,9 +996,34 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
     const msg = state.changes.length > 0
       ? "You have " + state.changes.length + " uncommitted change(s). Stop the sandbox app? (Uncommitted changes are discarded unless committed first.)"
       : "Stop the sandboxed Note Taker app?";
-    if (!confirm(msg)) return;
+    const ok = await showModal({
+      title: "Quit SShell Notes",
+      message: msg,
+      confirmText: "Quit",
+      danger: true,
+    });
+    if (!ok) return;
     await api("/__sshell/shutdown", { method: "POST" });
     document.body.innerHTML = '<div style="display:flex;height:100%;align-items:center;justify-content:center;color:var(--text-muted);font-family:var(--sans);">SShell Notes stopped. You can close this window.</div>';
+  };
+
+  // PWA Service Worker & Install App Prompt
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  let deferredInstallPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    $("btnInstallApp").classList.remove("hidden");
+  });
+  $("btnInstallApp").onclick = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    $("btnInstallApp").classList.add("hidden");
+    if (outcome === "accepted") showToast("Installed SShell Notes as a desktop app!");
   };
 
   // Live SSE updates from host OverlayFs

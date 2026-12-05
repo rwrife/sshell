@@ -6,20 +6,32 @@ import {
   type ControlServer,
 } from "../../control/server.js";
 import { OverlayFs } from "../../fs/overlay-fs.js";
-import { openNativeAppWindow } from "../../utils/launcher.js";
+import {
+  openNativeAppWindow,
+  type LaunchResult,
+} from "../../utils/launcher.js";
 import { NOTES_GUEST_HANDLER_SH } from "./guest-handler.js";
+import {
+  generateAppIconPng,
+  NOTES_APP_ICON_SVG,
+  NOTES_PWA_MANIFEST,
+  NOTES_PWA_SW_JS,
+} from "./pwa.js";
 import { NOTES_APP_HTML } from "./ui.js";
 
 export const NOTES_GUEST_PORT = 8080;
+export const DEFAULT_NOTES_HOST_PORT = 4321;
 
 export interface NotesAppOptions {
   workdir: string;
   distro: DistroName;
   enableNet: boolean;
-  /** Host localhost port (0 = auto-assign) */
+  /** Host localhost port (defaults to 4321 with automatic fallback if busy; pass 0 for ephemeral) */
   port?: number;
-  /** Skip automatically launching the native browser/app window */
+  /** Skip automatically launching the native window / browser */
   noOpen?: boolean;
+  /** Open in the default browser instead of a native app window (useful for Safari "Add to Dock" PWA) */
+  preferBrowser?: boolean;
 }
 
 export interface RunningNotesApp {
@@ -32,7 +44,7 @@ export interface RunningNotesApp {
 /**
  * Start the sandboxed Note Taker app:
  * 1. Boots an isolated Linux VM (`unkernel`) with OverlayFs at `/work` and the
- *    read-only Note Taker app bundle at `/app`.
+ *    read-only Note Taker + PWA bundle at `/app`.
  * 2. Starts BusyBox `nc -lk -s 127.0.0.1 -p 8080 -e /app/handler.sh` inside the
  *    guest VM so every note operation executes inside Linux over CoW.
  * 3. Exposes the guest app + authenticated Host Control API (`/__sshell/*`) on
@@ -46,6 +58,11 @@ export async function startNotesApp(
   const appFs = new MemoryFs();
   appFs.writeFile("/handler.sh", NOTES_GUEST_HANDLER_SH, { mode: 0o755 });
   appFs.writeFile("/index.html", NOTES_APP_HTML, { mode: 0o644 });
+  appFs.writeFile("/manifest.webmanifest", NOTES_PWA_MANIFEST, { mode: 0o644 });
+  appFs.writeFile("/sw.js", NOTES_PWA_SW_JS, { mode: 0o644 });
+  appFs.writeFile("/icon.svg", NOTES_APP_ICON_SVG, { mode: 0o644 });
+  appFs.writeFile("/icon-192.png", generateAppIconPng(192), { mode: 0o644 });
+  appFs.writeFile("/icon-512.png", generateAppIconPng(512), { mode: 0o644 });
 
   const session = await SandboxSession.start({
     distro: options.distro,
@@ -65,7 +82,6 @@ export async function startNotesApp(
     "-c",
     `exec nc -lk -s 127.0.0.1 -p ${NOTES_GUEST_PORT} -e /app/handler.sh`,
   ]);
-  // Drain daemon stdout/stderr in background so the pipe never blocks
   daemon.stdout.cancel().catch(() => {});
   daemon.stderr.cancel().catch(() => {});
 
@@ -79,12 +95,34 @@ export async function startNotesApp(
 
   let server: ControlServer;
   try {
-    server = await startControlServer({
-      session,
-      port: options.port ?? 0,
-      guestPort: NOTES_GUEST_PORT,
-      onShutdownRequested,
-    });
+    if (options.port !== undefined) {
+      server = await startControlServer({
+        session,
+        port: options.port,
+        guestPort: NOTES_GUEST_PORT,
+        onShutdownRequested,
+      });
+    } else {
+      // Prefer stable default port 4321 so installed PWAs reconnect cleanly,
+      // falling back to an ephemeral port if 4321 is already in use.
+      try {
+        server = await startControlServer({
+          session,
+          port: DEFAULT_NOTES_HOST_PORT,
+          guestPort: NOTES_GUEST_PORT,
+          onShutdownRequested,
+        });
+      } catch (err) {
+        const code = (err as { code?: unknown })?.code;
+        if (code !== "EADDRINUSE") throw err;
+        server = await startControlServer({
+          session,
+          port: 0,
+          guestPort: NOTES_GUEST_PORT,
+          onShutdownRequested,
+        });
+      }
+    }
   } catch (err) {
     await daemon.close().catch(() => {});
     await session.stop();
@@ -107,8 +145,8 @@ export async function startNotesApp(
 }
 
 /**
- * Run the Note Taker app interactively from the CLI, opening a native app
- * window on macOS/Windows/Linux and keeping the VM running until Ctrl+C or Quit.
+ * Run the Note Taker app interactively from the CLI, opening a native desktop
+ * window on macOS/Windows/Linux and keeping the VM running until closed or Quit.
  */
 export async function runNotesAppCli(options: NotesAppOptions): Promise<number> {
   let resolveDone!: () => void;
@@ -124,24 +162,34 @@ export async function runNotesAppCli(options: NotesAppOptions): Promise<number> 
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
 
+  let launched: LaunchResult | undefined;
   try {
     process.stdout.write(
       `SShell Notes running inside isolated ${options.distro} Linux VM\n` +
         `  App URL:  ${app.server.launchUrl}\n` +
+        `  PWA URL:  ${app.server.url}/\n` +
         `  Workdir:  ${app.session.fs.hostDir} (Copy-on-Write protected)\n` +
         `  Network:  ${options.enableNet ? "enabled" : "offline (vsock only)"}\n` +
-        `  Press Ctrl+C or click Quit in the app to stop.\n`,
+        `  Close the app window, click Quit, or press Ctrl+C to stop.\n`,
     );
 
     if (!options.noOpen) {
-      const launched = openNativeAppWindow(app.server.launchUrl);
-      if (launched.mode === "app-window") {
-        process.stdout.write(`  Window:   Launched native app window (${launched.launcher})\n`);
+      launched = openNativeAppWindow(app.server.launchUrl, {
+        title: "SShell Notes",
+        preferBrowser: options.preferBrowser,
+        onWindowClosed: () => resolveDone(),
+      });
+      if (launched.mode === "native-webview") {
+        process.stdout.write(`  Window:   Launched native desktop window (${launched.launcher})\n`);
+      } else if (launched.mode === "app-window") {
+        process.stdout.write(`  Window:   Launched chromeless app window (${launched.launcher})\n`);
       } else if (launched.mode === "browser") {
-        process.stdout.write(`  Window:   Opened in default browser (${launched.launcher})\n`);
+        process.stdout.write(
+          `  Window:   Opened in default browser (${launched.launcher}) — tip: use "Add to Dock" / "Install App" for PWA mode\n`,
+        );
       } else {
         process.stderr.write(
-          `  Window:   Could not auto-open browser (${launched.error ?? "unknown"}). Open the URL above manually.\n`,
+          `  Window:   Could not auto-open window (${launched.error ?? "unknown"}). Open the URL above manually.\n`,
         );
       }
     }
@@ -149,6 +197,7 @@ export async function runNotesAppCli(options: NotesAppOptions): Promise<number> 
     await done;
     return 0;
   } finally {
+    launched?.close?.();
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
     await app.stop();

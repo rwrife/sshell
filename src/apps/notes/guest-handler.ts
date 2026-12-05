@@ -131,6 +131,31 @@ if [ "$method" = "GET" ] && { [ "$route" = "/" ] || [ "$route" = "/index.html" ]
   exit 0
 fi
 
+if [ "$method" = "GET" ] && [ "$route" = "/manifest.webmanifest" ]; then
+  send_response "200 OK" "application/manifest+json; charset=utf-8" "$APP/manifest.webmanifest"
+  exit 0
+fi
+
+if [ "$method" = "GET" ] && [ "$route" = "/sw.js" ]; then
+  send_response "200 OK" "application/javascript; charset=utf-8" "$APP/sw.js"
+  exit 0
+fi
+
+if [ "$method" = "GET" ] && [ "$route" = "/icon.svg" ]; then
+  send_response "200 OK" "image/svg+xml" "$APP/icon.svg"
+  exit 0
+fi
+
+if [ "$method" = "GET" ] && [ "$route" = "/icon-192.png" ]; then
+  send_response "200 OK" "image/png" "$APP/icon-192.png"
+  exit 0
+fi
+
+if [ "$method" = "GET" ] && [ "$route" = "/icon-512.png" ]; then
+  send_response "200 OK" "image/png" "$APP/icon-512.png"
+  exit 0
+fi
+
 if [ "$method" = "GET" ] && [ "$route" = "/api/info" ]; then
   k=$(json_escape "$(uname -sr)")
   m=$(json_escape "$(uname -m)")
