@@ -673,8 +673,8 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
       if (!name) return;
     }
     name = name.trim().replace(/^\\/+/, "");
-    if (!/\\.(md|txt)$/i.test(name)) name += ".md";
-    const body = initialText ?? ("# " + name.replace(/\\.(md|txt)$/i, "").split("/").pop() + "\\n\\n");
+    if (!/\\.md$/i.test(name)) name += ".md";
+    const body = initialText ?? ("# " + name.replace(/\\.md$/i, "").split("/").pop() + "\\n\\n");
     const res = await api("/api/note?path=" + encodeURIComponent(name), {
       method: "PUT",
       body,
@@ -697,7 +697,7 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
     });
     if (!next || next.trim() === state.activePath) return;
     let clean = next.trim().replace(/^\\/+/, "");
-    if (!/\\.(md|txt)$/i.test(clean)) clean += ".md";
+    if (!/\\.md$/i.test(clean)) clean += ".md";
     const res = await api("/api/rename?from=" + encodeURIComponent(state.activePath) + "&to=" + encodeURIComponent(clean), {
       method: "POST",
     });

@@ -93,6 +93,14 @@ is_safe_relpath() {
   return 0
 }
 
+is_md_relpath() {
+  is_safe_relpath "$1" || return 1
+  case "$1" in
+    *.md|*.MD|*.Md|*.mD) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 TMPDIR=$(mktemp -d /tmp/sshell-notes.XXXXXX)
 trap 'rm -rf "$TMPDIR"' EXIT
 
@@ -172,7 +180,7 @@ if [ "$method" = "GET" ] && [ "$route" = "/api/notes" ]; then
   first=1
   if [ -d "$WORK" ]; then
     list_file="$TMPDIR/list.txt"
-    (cd "$WORK" && find . \\( -name .git -o -name node_modules -o -name dist \\) -prune -o -type f \\( -name '*.md' -o -name '*.txt' \\) -print 2>/dev/null | sed 's|^\\./||' | sort) > "$list_file"
+    (cd "$WORK" && find . \\( -name .git -o -name node_modules -o -name dist \\) -prune -o -type f -name '*.md' -print 2>/dev/null | sed 's|^\\./||' | sort) > "$list_file"
     while IFS= read -r rel; do
       [ -z "$rel" ] && continue
       full="$WORK/$rel"
@@ -197,8 +205,8 @@ fi
 
 if [ "$method" = "GET" ] && [ "$route" = "/api/note" ]; then
   rel=$(get_query_param "$query" "path")
-  if ! is_safe_relpath "$rel"; then
-    send_json "400 Bad Request" '{"error":"Invalid note path"}'
+  if ! is_md_relpath "$rel"; then
+    send_json "400 Bad Request" '{"error":"Invalid note path (must be a relative .md file)"}'
     exit 0
   fi
   full="$WORK/$rel"
@@ -212,8 +220,8 @@ fi
 
 if [ "$method" = "PUT" ] && [ "$route" = "/api/note" ]; then
   rel=$(get_query_param "$query" "path")
-  if ! is_safe_relpath "$rel"; then
-    send_json "400 Bad Request" '{"error":"Invalid note path"}'
+  if ! is_md_relpath "$rel"; then
+    send_json "400 Bad Request" '{"error":"Invalid note path (must be a relative .md file)"}'
     exit 0
   fi
   full="$WORK/$rel"
@@ -234,8 +242,8 @@ fi
 
 if [ "$method" = "DELETE" ] && [ "$route" = "/api/note" ]; then
   rel=$(get_query_param "$query" "path")
-  if ! is_safe_relpath "$rel"; then
-    send_json "400 Bad Request" '{"error":"Invalid note path"}'
+  if ! is_md_relpath "$rel"; then
+    send_json "400 Bad Request" '{"error":"Invalid note path (must be a relative .md file)"}'
     exit 0
   fi
   full="$WORK/$rel"
@@ -255,8 +263,8 @@ fi
 if [ "$method" = "POST" ] && [ "$route" = "/api/rename" ]; then
   from=$(get_query_param "$query" "from")
   to=$(get_query_param "$query" "to")
-  if ! is_safe_relpath "$from" || ! is_safe_relpath "$to"; then
-    send_json "400 Bad Request" '{"error":"Invalid path"}'
+  if ! is_md_relpath "$from" || ! is_md_relpath "$to"; then
+    send_json "400 Bad Request" '{"error":"Invalid path (must be relative .md files)"}'
     exit 0
   fi
   if [ ! -f "$WORK/$from" ]; then
@@ -284,7 +292,7 @@ if [ "$method" = "GET" ] && [ "$route" = "/api/search" ]; then
   printf '[' > "$out"
   if [ -n "$q" ] && [ -d "$WORK" ]; then
     hits="$TMPDIR/hits.txt"
-    (cd "$WORK" && find . \\( -name .git -o -name node_modules -o -name dist \\) -prune -o -type f \\( -name '*.md' -o -name '*.txt' \\) -print 2>/dev/null | sed 's|^\\./||' | sort | while IFS= read -r f; do
+    (cd "$WORK" && find . \\( -name .git -o -name node_modules -o -name dist \\) -prune -o -type f -name '*.md' -print 2>/dev/null | sed 's|^\\./||' | sort | while IFS= read -r f; do
       grep -niF -m 5 -- "$q" "$f" 2>/dev/null | while IFS= read -r line; do
         printf '%s\\t%s\\n' "$f" "$line"
       done

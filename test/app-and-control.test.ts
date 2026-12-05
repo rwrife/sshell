@@ -72,6 +72,10 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       path.join(hostDir, "welcome.md"),
       "# Host Welcome\n\nExisting note on host disk.\n",
     );
+    await fsp.writeFile(
+      path.join(hostDir, "ignore.txt"),
+      "Not a markdown note.\n",
+    );
   });
 
   afterEach(async () => {
