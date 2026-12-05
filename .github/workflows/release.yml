@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-sea:
+    name: Build SEA (${{ matrix.artifact }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: sshell-macos-arm64
+            ext: ""
+          - os: ubuntu-latest
+            artifact: sshell-linux-x64
+            ext: ""
+          - os: windows-latest
+            artifact: sshell-win-x64.exe
+            ext: ".exe"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests before building binary
+        run: npm test
+
+      - name: Build bundle and SEA blob
+        run: npm run sea:blob
+
+      - name: Copy Node binary (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir -p release-artifacts
+          cp "$(command -v node)" "release-artifacts/${{ matrix.artifact }}"
+
+      - name: Copy Node binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          Copy-Item (Get-Command node).Source "release-artifacts/${{ matrix.artifact }}"
+
+      - name: Remove existing macOS signature before injection
+        if: runner.os == 'macOS'
+        run: codesign --remove-signature "release-artifacts/${{ matrix.artifact }}"
+
+      - name: Inject SEA blob with postject (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          npx --yes postject "release-artifacts/${{ matrix.artifact }}" NODE_SEA_BLOB dist/sea-prep.blob \
+            --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 \
+            --macho-segment-name NODE_SEA
+
+      - name: Ad-hoc sign macOS binary
+        if: runner.os == 'macOS'
+        run: codesign --sign - "release-artifacts/${{ matrix.artifact }}"
+
+      - name: Inject SEA blob with postject (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          npx --yes postject "release-artifacts/${{ matrix.artifact }}" NODE_SEA_BLOB dist/sea-prep.blob \
+            --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+
+      - name: Inject SEA blob with postject (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npx --yes postject "release-artifacts/${{ matrix.artifact }}" NODE_SEA_BLOB dist/sea-prep.blob `
+            --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+
+      - name: Smoke test SEA binary (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          chmod +x "release-artifacts/${{ matrix.artifact }}"
+          "./release-artifacts/${{ matrix.artifact }}" --version
+          "./release-artifacts/${{ matrix.artifact }}" --help
+
+      - name: Smoke test SEA binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & ".\release-artifacts\${{ matrix.artifact }}" --version
+          & ".\release-artifacts\${{ matrix.artifact }}" --help
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: release-artifacts/${{ matrix.artifact }}
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-sea
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all SEA binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist-release
+        run: |
+          sha256sum sshell-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist-release/sshell-*
+            dist-release/SHA256SUMS.txt

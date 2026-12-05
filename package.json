@@ -1,0 +1,31 @@
+{
+  "name": "sshell",
+  "version": "0.1.0",
+  "description": "Cross-Platform Ephemeral Secure Shell — zero-dependency isolated Linux shell over WebAssembly with Copy-on-Write filesystem and explicit commit workflow",
+  "type": "module",
+  "bin": {
+    "sshell": "./dist/cli.js"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "tsx src/cli.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "bundle": "node scripts/bundle.mjs",
+    "sea:blob": "npm run bundle && node --experimental-sea-config sea-config.json"
+  },
+  "dependencies": {
+    "unkernel": "^0.3.0-261202-b033dc7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

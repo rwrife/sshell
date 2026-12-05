@@ -1,0 +1,9 @@
+{
+  "main": "dist/bundle.cjs",
+  "output": "dist/sea-prep.blob",
+  "disableExperimentalSEAWarning": true,
+  "useCodeCache": true,
+  "assets": {
+    "unkernel.wasm": "node_modules/unkernel/dist/unkernel.wasm"
+  }
+}
