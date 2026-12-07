@@ -8,20 +8,22 @@ import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
 import { ensureDefaultNotesDir, runNotesAppCli, } from "./apps/notes/index.js";
 import { parseForwardSpec } from "./backend/forward.js";
-import { parseCpuCount, parseMemoryMiB, SandboxSession, } from "./backend/session.js";
-import { UnkernelBackend } from "./backend/unkernel.js";
+import { parseCpuCount, parseMemoryMiB } from "./backend/session.js";
+import { startSessionWithPresets, UnkernelBackend, } from "./backend/unkernel.js";
 import { runMcpBridge, runMcpServer } from "./control/mcp.js";
 import { startControlServer } from "./control/server.js";
 import { readActiveSession } from "./control/session-file.js";
 import { commitChanges, commitOverlay, ConflictError, SecurityError, } from "./fs/commit.js";
 import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs } from "./fs/overlay-fs.js";
-import { applyPresetsToSession, formatPresetsList, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
+import { formatPresetsList, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
+import { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, } from "./presets/layer-cache.js";
 import { installNotesDesktopApp, runPlatformSetup, uninstallNotesDesktopApp, } from "./setup/install.js";
 export const HELP_TEXT = `Usage:
   sshell [options] [-- <command...>]
   sshell setup [options]                   Prepare sshell (pre-cache offline Linux VM)
   sshell presets                           List all premade launch presets (--preset)
+  sshell cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
   sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
   sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
 
@@ -35,6 +37,8 @@ Options:
   --preset <name>        Premade launch config with auto-installed tools (repeatable/comma-separated):
                          claude | codex | copilot | antigravity | opencode | powershell | node | python | dev
   --list-presets         Print all available premade launch presets and exit
+  --no-cache             Disable preset layer caching (install freshly in RAM without reading/writing cache)
+  --rebuild-cache        Force rebuild cached preset layers for the selected distro (--refresh-cache)
   --env <KEY[=VAL]>      Pass an env var into the guest (omit =VAL to forward from host; repeatable)
   --distro <name>        Guest Linux distro: alpine (default) | debian
   --cpus <n>             Virtual CPU cores: 1..16 (default: 1; alias: --cores)
@@ -72,6 +76,7 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
     const opts = {
         mode: "shell",
         appAction: "run",
+        cacheAction: "list",
         distro: "alpine",
         explicitDistro: false,
         netMode: "none",
@@ -79,6 +84,8 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
         enableNet: false,
         mount: true,
         presets: [],
+        useCache: true,
+        rebuildCache: false,
         env: {},
         dryRun: false,
         autoDiscard: false,
@@ -141,6 +148,14 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
         }
         if (arg === "--list-presets") {
             opts.mode = "presets";
+            continue;
+        }
+        if (arg === "--no-cache") {
+            opts.useCache = false;
+            continue;
+        }
+        if (arg === "--rebuild-cache" || arg === "--refresh-cache") {
+            opts.rebuildCache = true;
             continue;
         }
         if (arg === "--preset" || arg.startsWith("--preset=")) {
@@ -347,6 +362,19 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
                 opts.mode = "presets";
                 continue;
             }
+            if (arg === "cache") {
+                opts.mode = "cache";
+                const next = argv[i + 1];
+                if (next === "list" || next === "ls") {
+                    opts.cacheAction = "list";
+                    i++;
+                }
+                else if (next === "clear" || next === "clean" || next === "prune") {
+                    opts.cacheAction = "clear";
+                    i++;
+                }
+                continue;
+            }
         }
         // Bare positional tokens treated as guest command to run
         opts.command = argv.slice(i);
@@ -408,20 +436,21 @@ async function runServeMode(opts, workdir, presets) {
         resolveDone = resolve;
     });
     const overlay = workdir ? new OverlayFs(workdir) : undefined;
-    const session = await SandboxSession.start({
+    const session = await startSessionWithPresets({
         distro: opts.distro,
         netMode: opts.netMode,
         cpus: opts.cpus,
         memoryMiB: opts.memoryMiB,
         fs: overlay,
+        presets,
+        env: opts.env,
+        useCache: opts.useCache,
+        rebuildCache: opts.rebuildCache,
     });
     const onSignal = () => resolveDone();
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
     try {
-        if (presets.length > 0) {
-            await applyPresetsToSession(session, presets, { env: opts.env });
-        }
         for (const spec of opts.forwards) {
             const fwd = await session.forward(spec.hostPort, spec.guestPort);
             process.stdout.write(`  Forward:  127.0.0.1:${fwd.hostPort} -> guest:${fwd.guestPort}\n`);
@@ -503,17 +532,18 @@ async function runMcpMode(opts, workdir, presets) {
         }
     }
     const overlay = workdir ? new OverlayFs(workdir) : undefined;
-    const session = await SandboxSession.start({
+    const session = await startSessionWithPresets({
         distro: opts.distro,
         netMode: opts.netMode,
         cpus: opts.cpus,
         memoryMiB: opts.memoryMiB,
         fs: overlay,
+        presets,
+        env: opts.env,
+        useCache: opts.useCache,
+        rebuildCache: opts.rebuildCache,
     });
     try {
-        if (presets.length > 0) {
-            await applyPresetsToSession(session, presets, { env: opts.env });
-        }
         await runMcpServer(session);
         return 0;
     }
@@ -540,6 +570,23 @@ export async function runCli(argv, deps = {}) {
     }
     if (opts.mode === "presets") {
         process.stdout.write(formatPresetsList());
+        return 0;
+    }
+    if (opts.mode === "cache") {
+        const distroFilter = opts.explicitDistro ? opts.distro : undefined;
+        if (opts.cacheAction === "clear") {
+            const res = await clearLayerCache({ distro: distroFilter });
+            const scope = distroFilter ? ` for ${distroFilter}` : "";
+            if (res.removedLayers === 0) {
+                process.stdout.write(`No cached preset layers found${scope}.\n`);
+            }
+            else {
+                process.stdout.write(`Cleared ${res.removedLayers} cached layer${res.removedLayers === 1 ? "" : "s"}${scope} (reclaimed ${formatBytes(res.reclaimedBytes)}).\n`);
+            }
+            return 0;
+        }
+        const layers = await listCachedLayers({ distro: distroFilter });
+        process.stdout.write(formatLayerCacheList(layers, defaultLayerCacheDir()));
         return 0;
     }
     // Core sshell platform setup (pre-caches offline Linux VM without installing demo apps)
@@ -709,6 +756,8 @@ export async function runCli(argv, deps = {}) {
             forwards: opts.forwards.length > 0 ? opts.forwards : undefined,
             presets: resolvedPresets.length > 0 ? resolvedPresets : undefined,
             env: Object.keys(opts.env).length > 0 ? opts.env : undefined,
+            useCache: opts.useCache,
+            rebuildCache: opts.rebuildCache,
         });
     }
     catch (err) {

@@ -1,4 +1,4 @@
-import { type CommandsOption, type ExecOptions, type ExecResult, type FsSource, type HostCommand, type KernelInstance, type MountOptions, type NetBackend, type NetDevice, type PipeOptions, type Pty, type PtyOptions, type Subprocess } from "unkernel";
+import { type CommandsOption, type ExecOptions, type ExecResult, type FsSource, type HostCommand, type KernelInstance, type KernelSource, type MountOptions, type NetBackend, type NetDevice, type PipeOptions, type Pty, type PtyOptions, type Subprocess } from "unkernel";
 import type { OverlayFs } from "../fs/overlay-fs.js";
 import { type PortForward } from "./forward.js";
 import type { DistroName, NetworkMode } from "./types.js";
@@ -37,6 +37,14 @@ export interface SandboxSessionOptions {
     mountPoint?: string;
     extraMounts?: ExtraMount[];
     commands?: CommandsOption;
+    /** Optional sparse ext4 kwdata disk image (used for cached preset layers). */
+    dataDiskPath?: string;
+    /**
+     * When true (default), attaches `dataDiskPath` read-only under an ephemeral
+     * in-memory CowDisk overlay (`snapshot: true`) so multiple sessions can share
+     * the same cached layer concurrently. Set false only when building a layer.
+     */
+    dataDiskSnapshot?: boolean;
 }
 export declare function resolveNetworkMode(options: {
     netMode?: NetworkMode;
@@ -51,6 +59,12 @@ export declare function resolveNetworkMode(options: {
  * - "full":  directBackend() (full internet access via host sockets)
  */
 export declare function createNetDevice(mode: NetworkMode): NetDevice | NetBackend | undefined;
+export declare function resolveKernelSource(): KernelSource | undefined;
+/**
+ * Extract the bundled sparse ext4 (`kwdata`) template from `unkernel.wasm`.
+ * Cached in-process so repeated layer builds do not re-parse the WASM module.
+ */
+export declare function getBundledDataDiskTemplate(): Promise<Uint8Array>;
 /**
  * Long-lived warm unkernel VM session with Copy-on-Write OverlayFs, concurrent
  * exec/PTY support, zero-network vsock TCP port forwarding, and host commands.
@@ -66,6 +80,7 @@ export declare class SandboxSession {
     readonly memoryMiB: number;
     private readonly mounts;
     private readonly forwards;
+    private readonly ownedDisks;
     private stopped;
     private constructor();
     static start(options: SandboxSessionOptions): Promise<SandboxSession>;
@@ -81,6 +96,8 @@ export declare class SandboxSession {
     forward(hostPort: number, guestPort: number): Promise<PortForward>;
     /** Register an opt-in host bridge command at `/run/kw/bin/<name>` inside the guest. */
     addCommand(name: string, handler: HostCommand): Promise<void>;
+    /** Flush all guest filesystems and block devices (ksys_sync). */
+    sync(): Promise<void>;
     /**
      * Drop Linux guest VFS dentry/inode/page caches so host-side OverlayFs
      * rollbacks (`reset` / `discardPath`) are immediately visible in the guest

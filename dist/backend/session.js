@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import sea from "node:sea";
 import { fileURLToPath } from "node:url";
-import { bundledKernelUrl, createKernel, defaultCacheDir, directBackend, fetchDistro, MAX_CPUS, NetStack, policyBackend, RELEASE_REPO, } from "unkernel";
+import { bundledBoot, bundledKernelUrl, createKernel, defaultCacheDir, directBackend, fetchDistro, loadKernelModule, MAX_CPUS, NetStack, openDisk, policyBackend, RELEASE_REPO, } from "unkernel";
 import unkernelPkg from "unkernel/package.json" with { type: "json" };
 import { GUEST_WORK_DIR } from "../utils/paths.js";
 import { forwardPort } from "./forward.js";
@@ -114,7 +114,7 @@ function isSeaRuntime() {
         return false;
     }
 }
-function resolveKernelSource() {
+export function resolveKernelSource() {
     if (isSeaRuntime()) {
         return new Uint8Array(sea.getRawAsset("unkernel.wasm"));
     }
@@ -132,6 +132,28 @@ function resolveKernelSource() {
         return candidate;
     }
     return undefined;
+}
+let cachedDataDiskTemplate;
+/**
+ * Extract the bundled sparse ext4 (`kwdata`) template from `unkernel.wasm`.
+ * Cached in-process so repeated layer builds do not re-parse the WASM module.
+ */
+export function getBundledDataDiskTemplate() {
+    if (!cachedDataDiskTemplate) {
+        cachedDataDiskTemplate = (async () => {
+            const source = resolveKernelSource() ?? bundledKernelUrl;
+            const mod = await loadKernelModule(source);
+            const boot = bundledBoot(mod);
+            if (!boot.datadisk) {
+                throw new Error("Bundled unkernel.wasm does not contain a kwdata disk template.");
+            }
+            return boot.datadisk;
+        })().catch((err) => {
+            cachedDataDiskTemplate = undefined;
+            throw err;
+        });
+    }
+    return cachedDataDiskTemplate;
 }
 function isRunningFromUnkernelPackage() {
     if (isSeaRuntime())
@@ -207,8 +229,9 @@ export class SandboxSession {
     memoryMiB;
     mounts = [];
     forwards = [];
+    ownedDisks = [];
     stopped = false;
-    constructor(vm, overlay, mountPoint, distro, netMode, cpus, memoryMiB) {
+    constructor(vm, overlay, mountPoint, distro, netMode, cpus, memoryMiB, ownedDisks) {
         this.vm = vm;
         this.fs = overlay;
         this.mountPoint = mountPoint;
@@ -217,6 +240,7 @@ export class SandboxSession {
         this.enableNet = netMode !== "none";
         this.cpus = cpus;
         this.memoryMiB = memoryMiB;
+        this.ownedDisks = ownedDisks;
     }
     static async start(options) {
         const requestedCpus = options.cpus !== undefined
@@ -268,21 +292,43 @@ export class SandboxSession {
         const netMode = resolveNetworkMode(options);
         const netDevice = createNetDevice(netMode);
         const kernelSource = resolveKernelSource();
-        const vm = await createKernel({
-            ...(kernelSource ? { kernel: kernelSource } : {}),
-            distro: distroPath,
-            ...(options.cpus !== undefined ? { cpus: requestedCpus } : {}),
-            ...(options.memoryMiB !== undefined
-                ? { memoryMiB: requestedMemoryMiB }
-                : {}),
-            ...(netDevice ? { net: netDevice } : {}),
-            ...(options.commands ? { commands: options.commands } : {}),
-        });
+        const ownedDisks = [];
+        if (options.dataDiskPath) {
+            const disk = await openDisk(options.dataDiskPath, {
+                snapshot: options.dataDiskSnapshot ?? true,
+            });
+            ownedDisks.push(disk);
+        }
+        let vm;
+        try {
+            vm = await createKernel({
+                ...(kernelSource ? { kernel: kernelSource } : {}),
+                distro: distroPath,
+                ...(options.cpus !== undefined ? { cpus: requestedCpus } : {}),
+                ...(options.memoryMiB !== undefined
+                    ? { memoryMiB: requestedMemoryMiB }
+                    : {}),
+                ...(ownedDisks.length > 0 ? { disks: ownedDisks } : {}),
+                ...(netDevice ? { net: netDevice } : {}),
+                ...(options.commands ? { commands: options.commands } : {}),
+            });
+        }
+        catch (err) {
+            for (const disk of ownedDisks) {
+                try {
+                    disk.close?.();
+                }
+                catch {
+                    // Ignore close errors during boot failure cleanup
+                }
+            }
+            throw err;
+        }
         const actualCpus = vm.stats().cpus ?? requestedCpus;
         const mountPoint = options.fs
             ? (options.mountPoint ?? GUEST_WORK_DIR)
             : undefined;
-        const session = new SandboxSession(vm, options.fs, mountPoint, options.distro, netMode, actualCpus, requestedMemoryMiB);
+        const session = new SandboxSession(vm, options.fs, mountPoint, options.distro, netMode, actualCpus, requestedMemoryMiB, ownedDisks);
         try {
             if (options.fs && mountPoint) {
                 const workMount = await vm.mount(mountPoint, options.fs);
@@ -342,6 +388,10 @@ export class SandboxSession {
     /** Register an opt-in host bridge command at `/run/kw/bin/<name>` inside the guest. */
     async addCommand(name, handler) {
         await this.vm.addCommand(name, handler);
+    }
+    /** Flush all guest filesystems and block devices (ksys_sync). */
+    async sync() {
+        await this.vm.sync();
     }
     /**
      * Drop Linux guest VFS dentry/inode/page caches so host-side OverlayFs
@@ -415,6 +465,15 @@ export class SandboxSession {
         this.mounts.length = 0;
         this.vm.stop({ code: 0, reason: "sshell session ended" });
         await this.vm.exited.catch(() => { });
+        for (const disk of this.ownedDisks) {
+            try {
+                disk.close?.();
+            }
+            catch {
+                // Ignore disk close errors during shutdown
+            }
+        }
+        this.ownedDisks.length = 0;
     }
 }
 //# sourceMappingURL=session.js.map

@@ -106,6 +106,24 @@ sshell --preset claude --env MY_CUSTOM_VAR=1
 
 > Any explicit `--distro`, `--net`, `--mount`, or `--no-mount` flag always overrides a preset's defaults. Only the allowlisted env vars for your selected preset (plus any explicit `--env`) are forwarded into the sandbox.
 
+### Docker-Style Distro-Aware Layer Caching
+
+Preset installations are cached automatically as content-addressed sparse ext4 layers under `~/.cache/sshell/layers/v<unkernel>/<distro>/` (override with `SSHELL_CACHE_DIR`):
+
+- **Separate caches per distro**: Layers for `alpine` and `debian` are hashed and stored independently, so `sshell --preset claude` (Alpine) and `sshell --preset claude --distro debian` never collide.
+- **Shared base layers across presets**: Common foundation steps (such as `git/curl` and the `Node.js` runtime) are chained and reused across presets (`codex`, `copilot`, `antigravity`, or combined `--preset node,python`) via instant zero-copy CoW clones (`COPYFILE_FICLONE`).
+- **Safe concurrent launches & offline reuse**: Every subsequent session attaches the cached leaf layer **read-only** with an ephemeral in-memory Copy-on-Write disk overlay (`snapshot: true`). You can run multiple instances of `sshell --preset claude` concurrently with instant startup and zero redownloads — or even offline (`sshell --preset claude --net=none`) once cached.
+- **Clean builds**: Layers are always built in an isolated builder VM with no host `/work` directory mounted and no runtime API keys forwarded.
+
+```sh
+sshell cache list                       # inspect cached layers & sparse disk usage per distro
+sshell cache list --distro debian       # inspect only Debian layers
+sshell cache clear                      # delete all cached layers
+sshell cache clear --distro alpine      # delete only Alpine layers
+sshell --preset claude --rebuild-cache  # force rebuild layers (e.g. pull latest CLI version)
+sshell --preset claude --no-cache       # bypass cache and install freshly in RAM
+```
+
 ---
 
 ## 📝 Demo App: SShell Notes
@@ -360,6 +378,8 @@ npm install -g github:rwrife/sshell#v0.1.0
 
 - `--preset <name>` — Premade launch config with auto-installed tools (repeatable or comma-separated; run `sshell presets` to list)
 - `--list-presets` — Print all available premade launch presets and exit
+- `--no-cache` — Disable preset layer caching (install freshly in RAM without reading or writing cache)
+- `--rebuild-cache` / `--refresh-cache` — Force rebuild cached preset layers for the selected distro
 - `--env <KEY[=VAL]>` — Pass an env var into the guest (omit `=VAL` to forward from host; repeatable)
 - `--distro alpine|debian` — Guest Linux distro (default: `alpine`)
 - `--cpus <n>` / `--cores <n>` — Virtual CPU cores (`1`–`16`, default: `1`; values `> 1` boot the SMP kernel over `worker_threads`)

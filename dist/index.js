@@ -3,7 +3,7 @@
  */
 export { forwardPort, parseForwardSpec, } from "./backend/forward.js";
 export { createNetDevice, DEFAULT_VM_CPUS, DEFAULT_VM_MEMORY_MIB, MAX_VM_CPUS, MAX_VM_MEMORY_MIB, MIN_VM_MEMORY_MIB, parseCpuCount, parseMemoryMiB, resolveNetworkMode, SandboxSession, } from "./backend/session.js";
-export { UnkernelBackend } from "./backend/unkernel.js";
+export { startSessionWithPresets, UnkernelBackend, } from "./backend/unkernel.js";
 export { atomicWriteFile, commitChanges, commitOverlay, ConflictError, SecurityError, validateSymlinkTarget, validateTargetPath, } from "./fs/commit.js";
 export { computeUnifiedDiff, formatChangesDiff, formatSummary, isBinaryBuffer, } from "./fs/diff.js";
 export { DEFAULT_MAX_UPPER_BYTES, OverlayFs, } from "./fs/overlay-fs.js";
@@ -11,6 +11,7 @@ export { forwardMcpToLiveSession, handleMcpMessage, MCP_TOOLS, runMcpBridge, run
 export { startControlServer, } from "./control/server.js";
 export { clearActiveSession, getSessionFilePath, readActiveSession, writeActiveSession, } from "./control/session-file.js";
 export { applyPresetsToSession, findPreset, formatPresetsList, LAUNCH_PRESETS, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
+export { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, planPresetLayers, resolveOrBuildPresetLayer, } from "./presets/layer-cache.js";
 export { installDesktopApp, installNotesDesktopApp, resolveSshellLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, } from "./setup/install.js";
 export { pickHostFolder } from "./utils/dialog.js";
 export { generateAppIconIcns, generateAppIconIco } from "./utils/icons.js";
