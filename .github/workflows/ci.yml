@@ -37,7 +37,13 @@ jobs:
           node -e "const { execFileSync } = require('node:child_process'); const out = execFileSync('git', ['status', '--porcelain', 'dist'], { encoding: 'utf8' }).trim(); if (out) { console.error('Committed dist/ is out of date. Run npm run compile and commit dist/.\n' + out); process.exit(1); }"
 
       - name: Run unit tests
-        run: npm test
+        id: unit_tests
+        run: npm test -- --exclude 'test/layer-cache.test.ts'
+
+      # Layer-cache tests build multi-gigabyte images and can starve other VM tests.
+      - name: Run layer-cache tests
+        if: ${{ success() || steps.unit_tests.conclusion == 'failure' }}
+        run: npm test -- test/layer-cache.test.ts
 
       - name: Verify esbuild CJS bundle
         run: npm run bundle

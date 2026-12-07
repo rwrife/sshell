@@ -56,6 +56,13 @@ export interface NotesInstallResult {
     notesDir: string;
     distroCached?: string;
 }
+export type ExplorerInstallOptions = NotesInstallOptions;
+export interface ExplorerInstallResult {
+    platform: NodeJS.Platform;
+    installedPaths: string[];
+    workdir: string;
+    distroCached?: string;
+}
 /**
  * Resolve the Node/SEA command used to invoke `sshell <subArgs...>` from a GUI
  * desktop launcher (without relying on interactive shell PATH initialization).
@@ -99,6 +106,12 @@ export declare function installNotesDesktopApp(options?: NotesInstallOptions): P
  * (`sshell app notes uninstall` / `npm run uninstall:notes`).
  */
 export declare function uninstallNotesDesktopApp(options?: {
+    system?: boolean;
+    platform?: NodeJS.Platform;
+    installRoot?: string;
+}): Promise<string[]>;
+export declare function installExplorerDesktopApp(options?: ExplorerInstallOptions): Promise<ExplorerInstallResult>;
+export declare function uninstallExplorerDesktopApp(options?: {
     system?: boolean;
     platform?: NodeJS.Platform;
     installRoot?: string;

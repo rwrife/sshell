@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { generateAppIconPng } from "../apps/notes/pwa.js";
 
 export interface LaunchOptions {
   title?: string;
@@ -9,6 +10,8 @@ export interface LaunchOptions {
   height?: number;
   /** Prefer opening in the default OS browser (e.g. for Safari "Add to Dock" PWA install) */
   preferBrowser?: boolean;
+  /** PNG icon for the running macOS app's Dock tile. Defaults to the SShell icon. */
+  iconPng?: Uint8Array;
   /** Called when a managed native window (such as macOS WKWebView) is closed by the user */
   onWindowClosed?: () => void;
 }
@@ -57,7 +60,9 @@ function buildMacOsWebViewJxaScript(
   title: string,
   width: number,
   height: number,
+  iconPng: Uint8Array,
 ): string {
+  const iconBase64 = Buffer.from(iconPng).toString("base64");
   return `
 ObjC.import("Cocoa");
 ObjC.import("WebKit");
@@ -65,12 +70,22 @@ ObjC.import("WebKit");
 const app = $.NSApplication.sharedApplication;
 app.setActivationPolicy($.NSApplicationActivationPolicyRegular);
 
+// This is a separate AppKit process from the installed launcher bundle.
+const iconData = $.NSData.alloc.initWithBase64EncodedStringOptions(${JSON.stringify(iconBase64)}, 0);
+const icon = $.NSImage.alloc.initWithData(iconData);
+if (!icon.isNil()) app.setApplicationIconImage(icon);
+
 // Standard macOS menu bar so Cmd+C/V/X/A/Z/W/Q work natively inside WKWebView
 const mainMenu = $.NSMenu.alloc.init;
 
 const appMenuItem = $.NSMenuItem.alloc.init;
 mainMenu.addItem(appMenuItem);
-const appMenu = $.NSMenu.alloc.init;
+const appMenu = $.NSMenu.alloc.initWithTitle(${JSON.stringify(title)});
+appMenu.addItemWithTitleActionKeyEquivalent("Hide " + ${JSON.stringify(title)}, "hide:", "h");
+const hideOthers = appMenu.addItemWithTitleActionKeyEquivalent("Hide Others", "hideOtherApplications:", "h");
+hideOthers.keyEquivalentModifierMask = $.NSEventModifierFlagCommand | $.NSEventModifierFlagOption;
+appMenu.addItemWithTitleActionKeyEquivalent("Show All", "unhideAllApplications:", "");
+appMenu.addItem($.NSMenuItem.separatorItem);
 appMenu.addItemWithTitleActionKeyEquivalent("Quit " + ${JSON.stringify(title)}, "terminate:", "q");
 appMenuItem.setSubmenu(appMenu);
 
@@ -91,9 +106,13 @@ mainMenu.addItem(winMenuItem);
 const winMenu = $.NSMenu.alloc.initWithTitle("Window");
 winMenu.addItemWithTitleActionKeyEquivalent("Close Window", "performClose:", "w");
 winMenu.addItemWithTitleActionKeyEquivalent("Minimize", "performMiniaturize:", "m");
+winMenu.addItemWithTitleActionKeyEquivalent("Zoom", "performZoom:", "");
+winMenu.addItem($.NSMenuItem.separatorItem);
+winMenu.addItemWithTitleActionKeyEquivalent("Bring All to Front", "arrangeInFront:", "");
 winMenuItem.setSubmenu(winMenu);
 
 app.setMainMenu(mainMenu);
+app.setWindowsMenu(winMenu);
 
 ObjC.registerSubclass({
   name: "SShellWindowDelegate",
@@ -162,7 +181,7 @@ function launchMacNativeWebView(
   const title = options.title ?? "SShell Notes";
   const width = options.width ?? 1240;
   const height = options.height ?? 800;
-  const script = buildMacOsWebViewJxaScript(url, title, width, height);
+  const script = buildMacOsWebViewJxaScript(url, title, width, height, options.iconPng ?? generateAppIconPng(256));
 
   const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", "-e", script], {
     stdio: "ignore",
@@ -193,8 +212,8 @@ function launchMacNativeWebView(
 
 /**
  * Open a localhost URL as a standalone native desktop window:
- * - macOS: Chrome/Edge/Brave `--app=` chromeless window, or native AppKit + WKWebView
- *   window (zero dependencies, works out of the box even with Safari-only Macs!).
+ * - macOS: native AppKit + WKWebView with a Dock icon; a chromeless browser
+ *   window is the fallback when the system script runner is unavailable.
  * - Windows: Microsoft Edge (`msedge.exe --app=`, preinstalled on Windows 10/11)
  *   or Chrome/Brave chromeless desktop window.
  * - Linux: Chrome/Chromium/Edge/Brave `--app=` chromeless window, or `xdg-open`.
@@ -212,6 +231,9 @@ export function openNativeAppWindow(
         spawnDetached("open", [url]);
         return { mode: "browser", launcher: "open" };
       }
+
+      const nativeWin = launchMacNativeWebView(url, options);
+      if (nativeWin) return nativeWin;
 
       const home = os.homedir();
       const macBrowsers = [
@@ -231,11 +253,6 @@ export function openNativeAppWindow(
           "--new-window",
         ]);
         return { mode: "app-window", launcher: path.basename(browser) };
-      }
-
-      const nativeWin = launchMacNativeWebView(url, options);
-      if (nativeWin) {
-        return nativeWin;
       }
 
       spawnDetached("open", [url]);
