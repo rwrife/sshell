@@ -245,14 +245,15 @@ describe("OverlayFs", () => {
 
   it("treats a recreated removed host directory as opaque (no lower bleed-through)", async () => {
     const overlay = new OverlayFs(hostDir);
+    const origNestedMode = ((await overlay.getattr("/nested")).mode ?? 0o755) & 0o777;
 
     await overlay.remove("/nested/sub/b.txt", false);
     await overlay.remove("/nested/sub", true);
     await overlay.remove("/nested/a.txt", false);
     await overlay.remove("/nested", true);
 
-    // Recreate /nested as a fresh empty directory
-    await overlay.mkdir("/nested", 0o755);
+    // Recreate /nested as a fresh empty directory with the same mode
+    await overlay.mkdir("/nested", origNestedMode);
     expect(await overlay.readdir("/nested")).toEqual([]);
     await expect(overlay.getattr("/nested/a.txt")).rejects.toMatchObject({
       code: "ENOENT",
