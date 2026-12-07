@@ -244,8 +244,8 @@ describe("OverlayFs", () => {
   });
 
   it("treats a recreated removed host directory as opaque (no lower bleed-through)", async () => {
-    const origNestedMode = (await fsp.stat(path.join(hostDir, "nested"))).mode & 0o777;
     const overlay = new OverlayFs(hostDir);
+    const origNestedMode = ((await overlay.getattr("/nested")).mode ?? 0o755) & 0o777;
 
     await overlay.remove("/nested/sub/b.txt", false);
     await overlay.remove("/nested/sub", true);
