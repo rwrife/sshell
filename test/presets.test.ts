@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -111,6 +112,62 @@ describe("premade launch presets", () => {
     expect(captured?.presets?.map((p) => p.name)).toEqual(["powershell"]);
     expect(captured?.command).toEqual(["pwsh", "-NoLogo"]);
   });
+
+  it("fails npm-based agent installs (so they are never cached) unless the CLI is runnable", async () => {
+    const codexInstall = findPreset("codex")!.setupSteps.find((s) =>
+      s.command.includes("npm install -g"),
+    )!;
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-npm-step-"));
+    try {
+      const fakeBin = path.join(root, "fake-bin");
+      const prefix = path.join(root, "prefix");
+      await fsp.mkdir(path.join(prefix, "bin"), { recursive: true });
+      await fsp.mkdir(fakeBin);
+      await fsp.writeFile(path.join(fakeBin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      // Fake npm: `prefix -g` prints the prefix; `install` creates bin/codex only when asked to.
+      await fsp.writeFile(
+        path.join(fakeBin, "npm"),
+        `#!/bin/sh\nif [ "$1" = prefix ]; then echo "${prefix}"; exit 0; fi\n` +
+          `if [ -n "$MAKE_BIN" ]; then printf '#!/bin/sh\\necho 1.0\\n' > "${prefix}/bin/codex"; chmod +x "${prefix}/bin/codex"; fi\nexit 0\n`,
+        { mode: 0o755 },
+      );
+      const run = (makeBin: boolean) =>
+        new Promise<number | null>((resolve) => {
+          const home = path.join(root, makeBin ? "home-ok" : "home-broken");
+          const child = spawn("/bin/sh", ["-c", codexInstall.command], {
+            env: {
+              HOME: home,
+              PATH: `${home}/.local/bin:${fakeBin}:/usr/bin:/bin`,
+              ...(makeBin ? { MAKE_BIN: "1" } : {}),
+            },
+            stdio: "ignore",
+          });
+          child.on("exit", resolve);
+        });
+
+      expect(await run(false)).not.toBe(0);
+      expect(await run(true)).toBe(0);
+    } finally {
+      await fsp.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it(
+    "enables the Alpine community repository before installing preset packages",
+    async () => {
+      const session = await SandboxSession.start({ distro: "alpine", netMode: "none" });
+      try {
+        const nodeStep = findPreset("node")!.setupSteps[0];
+        // apk add fails offline; we only assert the repository list was fixed first.
+        await session.exec("/bin/sh", ["-c", nodeStep.command], { user: "root" });
+        const repos = await session.exec("/bin/cat", ["/etc/apk/repositories"]);
+        expect(repos.stdout).toMatch(/\/community$/m);
+      } finally {
+        await session.stop();
+      }
+    },
+    30_000,
+  );
 
   it(
     "executes preset setup steps inside a live Alpine VM without polluting mounted /work",

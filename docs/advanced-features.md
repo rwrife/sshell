@@ -214,7 +214,10 @@ Preset installs are cached as content-addressed ext4 layers under
 `git/curl` and Node.js are shared between presets. Later launches attach the
 cached layer read-only with an in-memory overlay, so they start instantly, can run
 concurrently, and work offline. Layers are built in a separate builder VM with no
-host mount and no API keys.
+host mount and no API keys. A layer is cached only after its setup step succeeds.
+Agent installs also verify that the CLI runs (for example `codex --version`), so a
+broken install is reported immediately and retried on the next launch rather than
+cached.
 
 ```sh
 sshell cache list                       # layers and disk usage per distro
@@ -555,7 +558,8 @@ commit failures. `network check` returns `0` allow, `1` deny, `2` error.
 | --- | --- |
 | First launch fails offline | Images download once with host internet: run `sshell setup` while online |
 | Preset fails with `--no-net` | Build the layer online first; see [section 6](#6-preset-layer-caching-and-offline-use) |
-| `exec codex: No such file or directory` (or another agent missing) after a preset loads | A cached layer was built from a failed install; run once with `--rebuild-cache` (e.g. `sshell --preset codex --rebuild-cache`) |
+| `exec codex: No such file or directory` (or another agent missing) after a preset loads | A layer cached by an older sshell version may contain a broken install. Run once with `--rebuild-cache` (e.g. `sshell --preset codex --rebuild-cache`); current versions verify the CLI before caching |
+| `Preset "…" failed building layer … during "…"` | The setup step failed (often a network or package mirror problem) and nothing was cached. Check `--net`, then retry |
 | `Non-interactive stdin; discarding changes.` | Expected in scripts; see [section 3](#3-scripting-ci-and-one-shot-commands) |
 | Network warning on every launch | Pass `--net`, `--net=local` or `--no-net`, or set `SSHELL_NO_NET_WARNING=1` |
 | `exec format error` on a downloaded binary | The guest is Linux aarch64; use arm64 builds |

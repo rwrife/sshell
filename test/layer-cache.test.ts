@@ -77,7 +77,7 @@ describe("distro-aware layer planning & cache CLI flags", () => {
       resolvePresets(["claude", "opencode"]),
       { cacheDir },
     );
-    expect(combined.length).toBe(3); // git/curl + claude + opencode (not 4!)
+    expect(combined.length).toBe(4); // git/curl + claude + opencode libs + opencode (not 5!)
     expect(combined[0].id).toBe(claudeOnly[0].id);
     expect(combined[1].id).toBe(claudeOnly[1].id);
     expect(combined[2].parentId).toBe(claudeOnly[1].id);
