@@ -175,7 +175,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
           presets: [basePreset],
           netMode: "none",
           cacheDir,
-          log: (m) => logs.push(m),
+          log: (m) => { logs.push(m); console.error(`[timing] +${Date.now() - t0}ms ${m}`); },
         });
         expect(first).toBeDefined();
         expect(first!.cachedCount).toBe(0);
@@ -261,7 +261,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
           presets: [basePreset, childPreset],
           netMode: "none",
           cacheDir,
-          log: () => {},
+          log: (m) => console.error(`[timing] +${Date.now() - t0}ms ${m}`),
         });
         expect(chained).toBeDefined();
         expect(chained!.cachedCount).toBe(2);
