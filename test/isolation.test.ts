@@ -2,15 +2,36 @@ import http from "node:http";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { SandboxSession } from "../src/backend/session.js";
-import { parseCliArgs } from "../src/cli.js";
+import { parseCliArgs, warnIfImplicitFullNetwork } from "../src/cli.js";
 
 describe("mount & network CLI flag parsing", () => {
-  it("defaults to mounting cwd with no networking", () => {
+  it("defaults to mounting cwd with wide-open networking", () => {
     const opts = parseCliArgs([], "/tmp/project");
     expect(opts.mount).toBe(true);
     expect(opts.workdir).toBe("/tmp/project");
-    expect(opts.netMode).toBe("none");
-    expect(opts.enableNet).toBe(false);
+    expect(opts.netMode).toBe("full");
+    expect(opts.enableNet).toBe(true);
+    expect(opts.explicitNet).toBe(false);
+  });
+
+  it("warns only when wide-open networking is implicit", () => {
+    const lines: string[] = [];
+    const write = (t: string) => lines.push(t);
+    expect(warnIfImplicitFullNetwork(parseCliArgs([]), {}, write)).toBe(true);
+    expect(lines.join("")).toMatch(/networking is wide open/);
+    expect(warnIfImplicitFullNetwork(parseCliArgs(["--net"]), {}, write)).toBe(false);
+    expect(warnIfImplicitFullNetwork(parseCliArgs(["--no-net"]), {}, write)).toBe(false);
+    expect(warnIfImplicitFullNetwork(parseCliArgs(["--net=local"]), {}, write)).toBe(false);
+    expect(
+      warnIfImplicitFullNetwork(parseCliArgs([]), { SSHELL_NO_NET_WARNING: "1" }, write),
+    ).toBe(false);
+    expect(lines).toHaveLength(1);
+  });
+
+  it("routes \"sshell network ...\" arguments to the network CLI", () => {
+    const opts = parseCliArgs(["network", "check", "x.json", "--from", "web", "--to", "db", "--port", "5432"]);
+    expect(opts.mode).toBe("network");
+    expect(opts.networkArgs).toEqual(["check", "x.json", "--from", "web", "--to", "db", "--port", "5432"]);
   });
 
   it("supports --mount, --workdir, and --no-mount", () => {

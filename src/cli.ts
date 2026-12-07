@@ -33,6 +33,7 @@ import {
 } from "./fs/commit.js";
 import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs, type FsChange } from "./fs/overlay-fs.js";
+import { runNetworkCli } from "./network/cli.js";
 import {
   formatPresetsList,
   mergePresetConfigs,
@@ -61,7 +62,8 @@ export type CliMode =
   | "mcp"
   | "setup"
   | "presets"
-  | "cache";
+  | "cache"
+  | "network";
 export type AppAction = "run" | "install" | "uninstall";
 export type CacheAction = "list" | "clear";
 
@@ -76,8 +78,9 @@ export interface CliOptions {
   cpus?: number;
   /** Fixed guest RAM in MiB (64..4096, default 2048) */
   memoryMiB?: number;
-  /** Network isolation mode: "none" (default) | "local" (host loopback only) | "full" (internet) */
+  /** Network mode: "full" (default, wide open) | "local" (host loopback only) | "none" (no network) */
   netMode: NetworkMode;
+  /** True when --net/--no-net was passed (the wide-open default warning is suppressed). */
   explicitNet: boolean;
   /** Convenience boolean: true when netMode !== "none" */
   enableNet: boolean;
@@ -111,6 +114,8 @@ export interface CliOptions {
   showHelp: boolean;
   showVersion: boolean;
   command?: string[];
+  /** Arguments after "sshell network" (handled by runNetworkCli). */
+  networkArgs?: string[];
 }
 
 export const HELP_TEXT = `Usage:
@@ -120,6 +125,8 @@ export const HELP_TEXT = `Usage:
   sshell cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
   sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
   sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
+  sshell network <validate|check|up> [file] Run multiple VMs on managed private networks
+                                           (see "sshell network --help")
 
 Demo App (separate installer built on top of sshell):
   sshell app notes [options]               Run the sandboxed Note Taker demo app
@@ -146,8 +153,9 @@ Options:
   --mount <path>         Host directory to mount at /work (default: current directory)
   --workdir <path>       Alias for --mount <path>
   --no-mount             Do not mount any host directory (full filesystem isolation)
-  --net[=<mode>]         Networking mode: none (default) | local (host 10.0.2.2 only) | full (internet)
-                         Bare "--net" is shorthand for "--net=full"
+  --net[=<mode>]         Networking mode: full (default, wide open) | local (host 10.0.2.2 only) | none
+                         Bare "--net" is shorthand for "--net=full"; pass --net to hide the warning
+  --no-net               Shorthand for --net=none (no network interface at all)
   --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
   --port <port>          Host port for apps or "serve" (notes: 4321, explorer: 4322)
   --desktop              Use ~/Documents/SShell Notes or SShell Explorer if no --mount
@@ -187,9 +195,9 @@ export function parseCliArgs(
     cacheAction: "list",
     distro: "alpine",
     explicitDistro: false,
-    netMode: "none",
+    netMode: "full",
     explicitNet: false,
-    enableNet: false,
+    enableNet: true,
     mount: true,
     presets: [],
     useCache: true,
@@ -511,6 +519,11 @@ export function parseCliArgs(
         opts.mode = "presets";
         continue;
       }
+      if (arg === "network" || arg === "net") {
+        opts.mode = "network";
+        opts.networkArgs = argv.slice(i + 1);
+        break;
+      }
       if (arg === "cache") {
         opts.mode = "cache";
         const next = argv[i + 1];
@@ -534,16 +547,13 @@ export function parseCliArgs(
     throw new Error("Cannot combine --no-mount with --mount or --workdir.");
   }
 
-  // Validate and apply preset defaults (explicit --distro / --net always win)
+  // Validate and apply preset defaults (explicit --distro always wins; the
+  // network default is already wide open, so presets never change it)
   if (opts.presets.length > 0) {
     const resolved = resolvePresets(opts.presets);
     const merged = mergePresetConfigs(resolved, hostEnv);
     if (!opts.explicitDistro) {
       opts.distro = merged.recommendedDistro;
-    }
-    if (!opts.explicitNet) {
-      opts.netMode = merged.recommendedNetMode;
-      opts.enableNet = opts.netMode !== "none";
     }
     opts.env = { ...merged.forwardedEnv, ...opts.env };
   }
@@ -658,6 +668,24 @@ async function runServeMode(
   }
 }
 
+export const FULL_NETWORK_WARNING =
+  "sshell: warning: networking is wide open (--net=full): this VM can reach the internet,\n" +
+  "        your LAN and services on this machine's loopback (via 10.0.2.2).\n" +
+  "        Use --net=local or --no-net to restrict it, --net to silence this warning,\n" +
+  '        or "sshell network" for multi-VM private networks (docs/networking-guide.md).\n';
+
+/** Warn on stderr when a VM boots with the implicit wide-open network default. */
+export function warnIfImplicitFullNetwork(
+  opts: Pick<CliOptions, "netMode" | "explicitNet">,
+  env: NodeJS.ProcessEnv = process.env,
+  write: (text: string) => void = (t) => process.stderr.write(t),
+): boolean {
+  if (opts.explicitNet || opts.netMode !== "full") return false;
+  if (env.SSHELL_NO_NET_WARNING && env.SSHELL_NO_NET_WARNING !== "0") return false;
+  write(FULL_NETWORK_WARNING);
+  return true;
+}
+
 async function runMcpMode(
   opts: CliOptions,
   workdir: string | undefined,
@@ -715,6 +743,7 @@ async function runMcpMode(
     }
   }
 
+  warnIfImplicitFullNetwork(opts);
   const overlay = workdir ? new OverlayFs(workdir) : undefined;
   const session = await startSessionWithPresets({
     distro: opts.distro,
@@ -757,6 +786,10 @@ export async function runCli(
   if (opts.showVersion) {
     process.stdout.write(`sshell ${pkg.version}\n`);
     return 0;
+  }
+
+  if (opts.mode === "network") {
+    return await runNetworkCli(opts.networkArgs ?? []);
   }
 
   if (opts.mode === "presets") {
@@ -954,7 +987,8 @@ export async function runCli(
         return await (opts.appName === "explorer" ? runExplorerAppCli : runNotesAppCli)({
           workdir,
           distro: opts.distro,
-          netMode: opts.netMode,
+          // Built-in apps stay offline unless networking is requested explicitly.
+          netMode: opts.explicitNet ? opts.netMode : "none",
           cpus: opts.cpus,
           memoryMiB: opts.memoryMiB,
           port: opts.port,
@@ -979,6 +1013,7 @@ export async function runCli(
   const mergedPresets = mergePresetConfigs(resolvedPresets);
 
   if (opts.mode === "serve") {
+    warnIfImplicitFullNetwork(opts);
     try {
       return await runServeMode(opts, workdir, resolvedPresets);
     } catch (err) {
@@ -1009,6 +1044,7 @@ export async function runCli(
       ? opts.command
       : mergedPresets.defaultCommand;
 
+  warnIfImplicitFullNetwork(opts);
   let exitCode: number;
   try {
     exitCode = await backend.run({

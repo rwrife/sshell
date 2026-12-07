@@ -295,7 +295,7 @@ export class SandboxSession {
             }
         }
         const netMode = resolveNetworkMode(options);
-        const netDevice = createNetDevice(netMode);
+        const netDevice = options.netDevice ?? createNetDevice(netMode);
         const kernelSource = resolveKernelSource();
         const ownedDisks = [];
         if (options.dataDiskPath) {

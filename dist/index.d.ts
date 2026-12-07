@@ -4,6 +4,7 @@
 export { forwardPort, parseForwardSpec, type ForwardSpec, type PortForward, } from "./backend/forward.js";
 export { createNetDevice, DEFAULT_VM_CPUS, DEFAULT_VM_MEMORY_MIB, MAX_VM_CPUS, MAX_VM_MEMORY_MIB, MIN_VM_MEMORY_MIB, parseCpuCount, parseMemoryMiB, resolveNetworkMode, SandboxSession, type ExtraMount, type SandboxSessionOptions, } from "./backend/session.js";
 export type { DistroName, NetworkMode, SandboxBackend, SandboxOptions, } from "./backend/types.js";
+export { cidrContains, createManagedBackend, HOST_GATEWAY_IP, isPublicIPv4, NetworkConfigError, NetworkGroup, NetworkPolicy, parseNetworkConfig, SERVICE_SUBNET, type AccessPolicy, type ConnectionRule, type Decision, type Destination, type EgressMode, type EgressRule, type FlowEvent, type IngressRule, type ManagedBackendOptions, type NetworkConfig, type NetworkDef, type NetworkGroupOptions, type PublishSpec, type RunningService, type ServiceDef, } from "./network/index.js";
 export { startSessionWithPresets, UnkernelBackend, type StartWithPresetsOptions, } from "./backend/unkernel.js";
 export { atomicWriteFile, commitChanges, commitOverlay, ConflictError, SecurityError, validateSymlinkTarget, validateTargetPath, type CommitOptions, type CommitResult, } from "./fs/commit.js";
 export { computeUnifiedDiff, formatChangesDiff, formatSummary, isBinaryBuffer, type FormatOptions, } from "./fs/diff.js";
