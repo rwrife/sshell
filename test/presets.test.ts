@@ -113,6 +113,66 @@ describe("premade launch presets", () => {
   });
 
   it(
+    "fails npm-based agent installs (so they are never cached) unless the CLI is runnable",
+    async () => {
+      const codexInstall = findPreset("codex")!.setupSteps.find((s) =>
+        s.command.includes("npm install -g"),
+      )!;
+      // Runs inside the Linux guest (not the host shell) so it behaves the same on Windows.
+      const session = await SandboxSession.start({ distro: "alpine", netMode: "none" });
+      try {
+        // Fake node/npm: `npm prefix -g` prints /tmp/prefix; `npm install` creates
+        // bin/codex only when MAKE_BIN is set.
+        const fakes = await session.exec("/bin/sh", ["-c", [
+          "mkdir -p /tmp/fake-bin /tmp/prefix/bin",
+          "printf '#!/bin/sh\\nexit 0\\n' > /tmp/fake-bin/node",
+          "printf '%s\\n' '#!/bin/sh' " +
+            "'if [ \"$1\" = prefix ]; then echo /tmp/prefix; exit 0; fi' " +
+            "'if [ -n \"$MAKE_BIN\" ]; then printf \"#!/bin/sh\\\\necho 1.0\\\\n\" > /tmp/prefix/bin/codex; chmod +x /tmp/prefix/bin/codex; fi' " +
+            "> /tmp/fake-bin/npm",
+          "chmod +x /tmp/fake-bin/node /tmp/fake-bin/npm",
+        ].join(" && ")]);
+        expect(fakes.exitCode).toBe(0);
+
+        const run = async (makeBin: boolean) => {
+          const home = makeBin ? "/tmp/home-ok" : "/tmp/home-broken";
+          const res = await session.exec("/bin/sh", ["-c", codexInstall.command], {
+            env: {
+              HOME: home,
+              PATH: `${home}/.local/bin:/tmp/fake-bin:/usr/bin:/bin`,
+              ...(makeBin ? { MAKE_BIN: "1" } : {}),
+            },
+          });
+          return res.exitCode;
+        };
+
+        expect(await run(false)).not.toBe(0);
+        expect(await run(true)).toBe(0);
+      } finally {
+        await session.stop();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    "enables the Alpine community repository before installing preset packages",
+    async () => {
+      const session = await SandboxSession.start({ distro: "alpine", netMode: "none" });
+      try {
+        const nodeStep = findPreset("node")!.setupSteps[0];
+        // apk add fails offline; we only assert the repository list was fixed first.
+        await session.exec("/bin/sh", ["-c", nodeStep.command], { user: "root" });
+        const repos = await session.exec("/bin/cat", ["/etc/apk/repositories"]);
+        expect(repos.stdout).toMatch(/\/community$/m);
+      } finally {
+        await session.stop();
+      }
+    },
+    30_000,
+  );
+
+  it(
     "executes preset setup steps inside a live Alpine VM without polluting mounted /work",
     async () => {
       const hostDir = await fsp.mkdtemp(

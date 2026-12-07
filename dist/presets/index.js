@@ -1,6 +1,11 @@
+// The guest Alpine image ships with only the `main` repository enabled, but
+// packages such as npm, ripgrep, and github-cli live in `community`.
+const ENABLE_ALPINE_COMMUNITY = "grep -q '/community$' /etc/apk/repositories || " +
+    "sed -n 's#/main$#/community#p' /etc/apk/repositories >> /etc/apk/repositories;";
 function distroPkgCmd(alpinePkgs, debianPkgs) {
     return [
         "if command -v apk >/dev/null 2>&1; then",
+        `  ${ENABLE_ALPINE_COMMUNITY}`,
         `  apk add --no-cache ${alpinePkgs};`,
         "elif command -v apt-get >/dev/null 2>&1; then",
         "  export DEBIAN_FRONTEND=noninteractive;",
@@ -20,15 +25,17 @@ const NODE_BOOTSTRAP_STEP = {
     command: 'mkdir -p "$HOME/.local/bin" && node --version >/dev/null',
     timeoutMs: 180_000,
 };
-function npmGlobalInstallCmd(pkgSpec) {
+function npmGlobalInstallCmd(pkgSpec, binName) {
     // Install the global package and symlink its bin entries into ~/.local/bin
-    // so they are always immediately on PATH.
+    // so they are always immediately on PATH. The final check makes the step
+    // fail (and therefore never be cached) unless the CLI actually runs.
     return [
         'mkdir -p "$HOME/.local/bin" &&',
         "node --version >/dev/null &&",
         `npm install -g --no-fund --no-audit ${pkgSpec} &&`,
         'BIN_DIR="$(npm prefix -g)/bin" &&',
-        'if [ -d "$BIN_DIR" ]; then ln -sf "$BIN_DIR"/* "$HOME/.local/bin/" 2>/dev/null || true; fi',
+        'ln -sf "$BIN_DIR"/* "$HOME/.local/bin/" &&',
+        `${binName} --version >/dev/null`,
     ].join(" ");
 }
 export const LAUNCH_PRESETS = [
@@ -65,7 +72,7 @@ export const LAUNCH_PRESETS = [
             {
                 label: "Auto-installing @openai/codex",
                 user: "user",
-                command: npmGlobalInstallCmd("@openai/codex"),
+                command: npmGlobalInstallCmd("@openai/codex", "codex"),
                 timeoutMs: 240_000,
             },
         ],
@@ -90,7 +97,7 @@ export const LAUNCH_PRESETS = [
             {
                 label: "Auto-installing @github/copilot",
                 user: "user",
-                command: npmGlobalInstallCmd("@github/copilot"),
+                command: npmGlobalInstallCmd("@github/copilot", "copilot"),
                 timeoutMs: 240_000,
             },
         ],
@@ -115,7 +122,7 @@ export const LAUNCH_PRESETS = [
             {
                 label: "Auto-installing @google/gemini-cli",
                 user: "user",
-                command: npmGlobalInstallCmd("@google/gemini-cli"),
+                command: npmGlobalInstallCmd("@google/gemini-cli", "gemini"),
                 timeoutMs: 240_000,
             },
         ],
@@ -136,6 +143,11 @@ export const LAUNCH_PRESETS = [
         ],
         setupSteps: [
             BASE_GIT_CURL_STEP,
+            {
+                label: "Installing OpenCode runtime libraries",
+                user: "root",
+                command: distroPkgCmd("libstdc++ libgcc", "libstdc++6"),
+            },
             {
                 label: "Auto-installing OpenCode CLI",
                 user: "user",

@@ -2,517 +2,179 @@
   <img src="assets/hero.jpg" alt="sshell — Cross-Platform Ephemeral Secure Shell" width="100%" />
 </p>
 
-<h3 align="center">Instant, ephemeral Linux shells and sandboxed desktop apps — powered by WebAssembly.</h3>
+<h3 align="center">A disposable Linux sandbox for your folder. Nothing touches your disk until you say so.</h3>
 
 <p align="center">
-  Boot a real Linux kernel in under a second with zero Docker, no hypervisor, and no daemon.<br/>
-  Every file edit stays in memory until you review the diff and explicitly commit to disk.
-</p>
-
-<p align="center">
-  <a href="#-getting-started">Getting Started</a> ·
-  <a href="#-premade-launch-presets---preset">Launch Presets</a> ·
-  <a href="#-demo-app-sshell-notes">Notes App Demo</a> ·
-  <a href="#demo-app-sshell-explorer">Explorer App Demo</a> ·
-  <a href="#-connect-ai-agents-local-mcp">Local MCP</a> ·
-  <a href="docs/developer-guide.md">Developer Guide</a> ·
-  <a href="#-technical-reference--development">Advanced Options &amp; Reference</a>
+  <a href="#-quick-start">Quick start</a> ·
+  <a href="#-try-these">Try these</a> ·
+  <a href="#-advanced-scenarios">Advanced scenarios</a> ·
+  <a href="docs/advanced-features.md">Advanced features guide</a> ·
+  <a href="docs/developer-guide.md">Developer guide</a>
 </p>
 
 ---
 
-### Why `sshell`?
+## Why sshell?
 
-- **Instant & Daemonless**: Boots a real Linux 7.x kernel over WebAssembly (`unkernel`) in `< 1s` on macOS, Windows, and Linux — no Docker, VMs, or root privileges.
-- **Copy-on-Write by Default**: Mounts your working directory through an in-memory `OverlayFs`. Run untrusted scripts, AI agents, or risky commands freely; inspect unified diffs and save to disk only when ready.
-- **Granular Isolation**: Mount the current folder, a custom folder, or nothing at all (`--no-mount`), and choose between full networking (`--net=full`, the default), host-only loopback (`--net=local`), or no networking (`--net=none`).
-- **Private Multi-VM Networks**: Run several VMs from one manifest (`sshell network up`) on named private networks with directional connection rules, per-VM ingress/egress endpoint allowlists, and explicit host publishing.
-- **Sandboxed Desktop Apps & MCP**: Ship native-feeling desktop apps whose backend runs inside the isolated Linux VM (with a built-in `SShell Notes` demo) and attach external AI agents over local MCP.
+Running an AI coding agent, an unfamiliar install script or a risky refactor on
+your real files is a gamble. `sshell` boots a real Linux kernel (compiled to
+WebAssembly) in under a second, mounts your current folder at `/work`, and
+records every write, rename and delete **in memory**. When you exit, you see
+exactly what changed and choose whether to keep it.
 
-For multi-VM networking, see the [networking setup and maintenance guide](docs/networking-guide.md)
-and the [networking design](docs/networking-design.md).
+- **Instant and daemonless** — no Docker, hypervisor or admin rights. Works the
+  same on macOS, Linux and Windows.
+- **Copy-on-Write by default** — experiment freely, then review a diff and commit
+  only what you want.
+- **You choose the exposure** — mount a folder or nothing; full network, host-only
+  or none at all.
+- **Batteries included** — one-flag presets for Claude Code, Codex, Copilot CLI,
+  Gemini, OpenCode, PowerShell, Node and Python, cached for instant offline reuse.
+- **Built to be built on** — background VMs, private multi-VM networks, an MCP
+  server for AI agents, an HTTP control API, and an SDK for sandboxed desktop apps.
 
----
+## ⚡ Quick start
 
-## ⚡ Getting Started
-
-Requires **Node.js 24+** (`node -v`). Copy and paste each step below on macOS, Windows, or Linux:
-
-**No manual setup required:** install `sshell`, then run it. The Linux image downloads and caches automatically on first launch; you do not need to run `sshell setup`.
-
-### 1. Install `sshell`
+Requires **Node.js 24+** (`node -v`).
 
 ```sh
 npm install -g github:rwrife/sshell
+cd ~/some/project
+sshell --no-net
 ```
 
-### 2. Start a secure shell
-
-```sh
-sshell
-```
-
-The first launch downloads the selected Linux image before starting your shell. This one-time host download requires internet access even with `--net=none`; that flag keeps the guest offline, not the host download. Later launches reuse the cached image and can run offline.
-
-To prepare for offline use ahead of time, optionally run `sshell setup` (or `sshell setup --distro debian` for Debian). No demo desktop apps are installed automatically.
-
-You are now inside an isolated Linux shell with your current folder mounted at `/work` in memory.
-
-> **Networking is wide open by default.** The VM can reach the internet, your LAN, and services on your machine's loopback (via `10.0.2.2`), and sshell prints a warning on launch to remind you. Use `--net=local` or `--no-net` to restrict it, pass `--net` to acknowledge full networking and hide the warning, or set `SSHELL_NO_NET_WARNING=1`.
-
-### 3. Make a test edit and exit
-
-Inside the `sshell` prompt:
+The first launch downloads a small Linux image (~4 MB) and caches it; later
+launches start instantly and work offline. `--no-net` keeps the VM fully offline,
+the safest way to start. You are now in Linux with your folder at `/work`:
 
 ```sh
 echo "hello from Linux" > demo.txt
+rm README.md          # go ahead: your real file is untouched
 exit
 ```
 
-On exit, `sshell` lists every change and asks before writing anything to your disk:
+sshell shows what changed and asks before writing anything:
 
 ```text
 Session changes:
+  - README.md (deleted)
   + demo.txt (added)
 
-Apply changes to /path/to/your/folder? [y]es / [d]iff / [N]o:
+Apply changes to /Users/you/some/project? [y]es / [d]iff / [N]o:
 ```
 
-Type `d` to inspect the diff, `y` to write changes to disk, or press **Enter** (`N`) to discard everything cleanly.
+Press `d` to see the diff, `y` to apply, or **Enter** to discard everything.
 
----
+> Without `--no-net`, the VM has full network access (internet, LAN and your
+> machine's local services) and sshell prints a warning. Use `--net=local` for
+> host services only, or `--net` to acknowledge full access.
 
-## Background VM Instances
+### Getting started with Claude Code or Codex
 
-Leave a VM running independently of your terminal, optionally give it a name, and reconnect to its **same console** later:
+Presets install the agent inside the VM and forward your API key from the host.
+The agent edits copy-on-write files, so you can review its work before it
+reaches your disk.
+
+**Claude Code**
 
 ```sh
-sshell -d --name dev --preset node        # named, detached VM
-sshell vm start --no-mount               # detached VM with a generated vm-<id> name
-sshell --name scratch                    # start managed VM and attach immediately
-sshell vm list                           # all managed instances and observed states
-sshell vm status dev                     # JSON state, resources, forwards and pending changes
-sshell vm attach dev                     # reconnect; Ctrl+] detaches without stopping
-sshell vm exec dev -- node --version      # separate command in the same VM
-sshell vm logs dev                       # last 256 KiB of live console output
-sshell vm diff dev                       # review mounted-file changes
-sshell vm commit dev                     # explicitly save mounted-file changes to the host
-sshell vm stop dev                       # refuses if mounted-file changes are pending
-sshell vm stop dev --discard             # explicitly stop and discard pending changes
-sshell vm rm dev                         # remove a stopped/failed instance record and logs
+export ANTHROPIC_API_KEY=sk-ant-...    # forwarded into the VM
+cd ~/projects/my-repo
+sshell --preset claude --net           # first run installs Claude Code, then it's cached
+claude                                 # inside the VM, in /work
+exit                                   # review: [y]es / [d]iff / [N]o
 ```
 
-`vm start` accepts the same distro, preset, environment, CPU, RAM, mount, networking, cache and port-forward flags as an ordinary shell. Names use 1–63 lowercase letters, digits, `_` or `-`, starting with a letter or digit. Existing names are never silently reused. Plain `sshell` remains ephemeral and retains its existing exit/commit prompt.
-
-Each instance has its own detached supervisor, private registry directory and authenticated loopback control server. Closing the terminal, losing a console connection, or pressing **Ctrl+]** does not stop the VM. Only one console client can attach at a time; terminal resizing and a bounded output replay are supported. Exiting the guest shell ends that console, **not** the VM: `vm exec`, `diff`, `commit` and `stop` remain available. Use a new instance for a new interactive console.
-
-**Running is not saved:** guest RAM, shell state and uncommitted changes survive detaching, but not stopping, a supervisor crash, logout policies that kill user processes, or a host reboot. There is no snapshot/resume or automatic restart. Only `vm commit` persists mounted-file changes; guest-root edits are always volatile. Runtime environment values travel to the supervisor over a private pipe, not in command-line arguments or registry files. Console replay can contain command output, including secrets, and is held in memory only.
-
-Records and startup diagnostics live in `~/.sshell/instances/<name>/` (override the registry root with `SSHELL_INSTANCE_DIR`). Status detects dead supervisors and reports unreachable live endpoints without killing possibly recycled PIDs. Managed instances do not overwrite the Notes/`serve` MCP discovery file. The implementation and follow-up boundaries are described in [the background VM design](BACKGROUND_VMS.md).
-
----
-
-## 🚀 Premade Launch Presets (`--preset`)
-
-Pass `--preset <name>` to automatically configure the recommended Linux distro, networking, allowlisted API key forwarding, and tool installation inside the ephemeral VM before dropping you into `/work`. Your host disk stays Copy-on-Write protected the entire time.
+**OpenAI Codex**
 
 ```sh
-sshell presets                    # list all built-in presets & aliases
-
-sshell --preset claude            # Anthropic Claude Code + git
-sshell --preset codex             # OpenAI Codex CLI (@openai/codex)
-sshell --preset copilot           # GitHub CLI (gh) + GitHub Copilot CLI
-sshell --preset antigravity       # Google Antigravity / Gemini CLI
-sshell --preset opencode          # OpenCode CLI
-sshell --preset powershell        # Microsoft PowerShell 7 (drops straight into pwsh)
-sshell --preset node,python       # combine multiple presets in one VM
-sshell --preset claude --env MY_CUSTOM_VAR=1
+export OPENAI_API_KEY=sk-...           # forwarded into the VM
+cd ~/projects/my-repo
+sshell --preset codex --net
+codex                                  # inside the VM, in /work
+exit
 ```
 
-| Preset | Aliases | Auto-Installed Utilities | Defaults | Forwarded Host Env |
-| --- | --- | --- | --- | --- |
-| `claude` | `claude-code`, `anthropic` | `claude` (official aarch64), `git`, `curl` | `alpine`, `net=full` | `ANTHROPIC_API_KEY`, `CLAUDE_API_KEY`, `ANTHROPIC_BASE_URL` |
-| `codex` | `openai-codex`, `openai` | `node`, `npm`, `@openai/codex`, `git` | `debian`, `net=full` | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_ORG_ID` |
-| `copilot` | `github-copilot`, `gh-copilot`, `gh` | `gh`, `node`, `@github/copilot`, `git` | `debian`, `net=full` | `GITHUB_TOKEN`, `GH_TOKEN` |
-| `antigravity` | `agy`, `google-antigravity`, `gemini`, `gemini-cli` | `node`, `@google/gemini-cli`, `git` | `debian`, `net=full` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_CLOUD_PROJECT` |
-| `opencode` | `open-code` | `opencode`, `git`, `curl` | `alpine`, `net=full` | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` |
-| `powershell` | `pwsh`, `ps` | PowerShell 7 (`pwsh` arm64) — launches `pwsh` | `debian`, `net=full` | — |
-| `node` | `nodejs`, `js`, `ts`, `typescript` | `nodejs`, `npm`, `git`, `curl` | `alpine`, `net=full` | `NPM_TOKEN` |
-| `python` | `py`, `python3`, `uv` | `python3`, `pip`, `uv`, `git`, `curl` | `alpine`, `net=full` | — |
-| `dev` | `devtools`, `tools` | `git`, `curl`, `jq`, `ripgrep`, `vim`, `nano`, `python3`, `nodejs` | `alpine`, `net=full` | — |
-
-> Any explicit `--distro`, `--net`, `--mount`, or `--no-mount` flag always overrides a preset's defaults. Only the allowlisted env vars for your selected preset (plus any explicit `--env`) are forwarded into the sandbox.
-
-### Docker-Style Distro-Aware Layer Caching
-
-Preset installations are cached automatically as content-addressed sparse ext4 layers under `~/.cache/sshell/layers/v<unkernel>/<distro>/` (override with `SSHELL_CACHE_DIR`):
-
-- **Separate caches per distro**: Layers for `alpine` and `debian` are hashed and stored independently, so `sshell --preset claude` (Alpine) and `sshell --preset claude --distro debian` never collide.
-- **Shared base layers across presets**: Common foundation steps (such as `git/curl` and the `Node.js` runtime) are chained and reused across presets (`codex`, `copilot`, `antigravity`, or combined `--preset node,python`) via instant zero-copy CoW clones (`COPYFILE_FICLONE`).
-- **Safe concurrent launches & offline reuse**: Every subsequent session attaches the cached leaf layer **read-only** with an ephemeral in-memory Copy-on-Write disk overlay (`snapshot: true`). You can run multiple instances of `sshell --preset claude` concurrently with instant startup and zero redownloads — or even offline (`sshell --preset claude --net=none`) once cached.
-- **Clean builds**: Layers are always built in an isolated builder VM with no host `/work` directory mounted and no runtime API keys forwarded.
+You can also launch the agent directly and land on the review prompt when it
+quits:
 
 ```sh
-sshell cache list                       # inspect cached layers & sparse disk usage per distro
-sshell cache list --distro debian       # inspect only Debian layers
-sshell cache clear                      # delete all cached layers
-sshell cache clear --distro alpine      # delete only Alpine layers
-sshell --preset claude --rebuild-cache  # force rebuild layers (e.g. pull latest CLI version)
-sshell --preset claude --no-cache       # bypass cache and install freshly in RAM
+sshell --preset claude --net -- claude
+sshell --preset codex --net -- codex
 ```
 
----
+The first run of a preset needs internet access and takes a minute or two;
+later launches reuse the cached layer and start in about a second. If you
+prefer signing in over an API key, run `claude` or `codex` and follow its login
+flow. That login lives only inside the VM and ends when you exit. Copilot,
+Gemini (`antigravity`) and OpenCode work the same way; see
+[Presets](docs/advanced-features.md#5-presets-ai-coding-agents-and-toolchains).
 
-## 📝 Demo App: SShell Notes
+## 🧪 Try these
 
-**SShell Notes** is an optional, separate demo application built on top of `sshell` to showcase a native-feeling desktop app running entirely inside an offline Linux VM.
-
-### Install the Demo Desktop App
+**Run a sketchy install script and see what it would do**
 
 ```sh
-sshell app notes install
-# (or from a local checkout: `npm run setup:notes`)
+sshell --no-net --dry-run -- sh -x ./install.sh   # prints the full diff, never writes
 ```
 
-This creates a double-clickable desktop app icon with **zero Terminal window**:
-- **macOS**: `~/Applications/SShell Notes.app` (pass `--system` for `/Applications`) — launches a native AppKit `NSWindow` + `WKWebView` (drag to your Dock or open from Spotlight).
-- **Windows**: Start Menu & Desktop `SShell Notes.lnk` shortcuts with custom `.ico` icon and hidden launcher (opens a chromeless Edge/Chrome desktop window with no CMD flash).
-- **Linux**: `~/.local/share/applications/sshell-notes.desktop` + 512px PNG icon.
-
-### Try It Out
-
-- **Desktop icon**: Double-click **SShell Notes** (defaults to `~/Documents/SShell Notes` with a starter `Welcome.md`).
-- **From any folder**: Run `sshell notes` (or `sshell notes --workdir ./docs`) to edit `.md` files in that directory.
-- **PWA / Browser mode**: Run `sshell notes --browser` (supports Safari **File → Add to Dock** and Chrome/Edge **Install App**).
-- **Inside the app**:
-  - Create/edit `.md` notes in VM memory with live Markdown split preview and Linux `grep` search.
-  - Click **`Save to Disk`** (`Cmd/Ctrl + Shift + S`) or the **`N uncommitted`** pill to inspect unified diffs, selectively commit, or revert changes.
-  - Click **`Open Folder…`** to hot-swap folders live with the native OS folder picker.
-  - Click **`Shell`** to run Linux commands inside `/work` or **`Agent (MCP)`** to connect an external AI agent.
-
-### Uninstall the Demo App
+**Run tests offline and throw away the side effects**
 
 ```sh
-sshell app notes uninstall
+sshell --no-net --auto-discard -- sh -c "cd /work && ./run-tests.sh"
+echo $?                       # the guest's exit code
 ```
 
-Removes only the desktop launcher/icon — `sshell` and your notes folder are untouched.
-
----
-
-## Demo App: SShell Explorer
-
-**SShell Explorer** is a separate demo, with its own desktop launcher, window,
-VM session, and default workspace (`~/Documents/SShell Explorer`). It shares the
-Notes app's theme, sidebar, Linux shell, MCP connection, and change-review drawer.
+**Preview a web server running inside the VM**
 
 ```sh
-sshell app explorer install          # macOS .app, Windows shortcuts, Linux .desktop + icon
-sshell explorer                     # browse the current directory
-sshell explorer --workdir ./files    # browse a chosen folder
-sshell explorer --desktop           # use the default demo workspace
-sshell explorer --browser           # browser / PWA mode
-sshell app explorer uninstall       # remove only the launcher; keep all files
+sshell --preset python --forward 8080:8000 -- python3 -m http.server 8000 --bind 127.0.0.1
+# open http://127.0.0.1:8080
 ```
 
-From a checkout, use `npm run setup:explorer` or `npm run explorer`.
-Select files or folders in the sidebar; double-click a folder to enter it and use
-**Up** to return to its parent. Create files/folders, rename entries, or use **Move**
-with a destination path relative to `/work` (the destination folder must exist).
-Deleting a folder includes its contents and requires confirmation.
-
-Supported UTF-8 text files open in a simple editor. PNG, JPEG, GIF, WebP, and BMP
-open in an image viewer. Other formats, binary/non-UTF-8 text, and files over
-5 MiB show an explanatory message instead; symlinks are displayed but not followed.
-All mutations remain in VM memory until **Save to Disk** or **Commit Selected**.
-The **uncommitted** drawer shows diffs and lets you revert individual paths or
-discard everything. **Open Folder** switches the host workspace using the native picker.
-Explorer prefers localhost port 4322 (Notes uses 4321), falling back to an available port.
-The desktop installer uses the same zero-Terminal launcher and native icon
-formats as Notes on macOS, Windows, and Linux. On macOS, Explorer opens in an
-AppKit window with its own SShell Dock icon and native App, Edit, and Window
-menus, even when launched from the CLI. To pin a launcher that works when the
-demo isn't running, drag the installed `SShell Explorer.app` to the Dock.
-
----
-
-## 🤖 Connect AI Agents (Local MCP)
-
-External MCP clients (**Claude Desktop, Cursor, Antigravity, Codex**, etc.) can execute commands and read/write files inside either a **live running `SShell Notes` / `sshell serve` VM** or a **standalone ephemeral VM**.
-
-### Attach to a Live Running Session
-
-Every running `SShell Notes`, `SShell Explorer`, or `sshell serve` instance serves a Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (`0600`). Add this to your MCP client config (or click **`Agent (MCP)`** in either app):
-
-```json
-{
-  "mcpServers": {
-    "sshell": {
-      "command": "sshell",
-      "args": ["mcp", "--attach"]
-    }
-  }
-}
-```
-
-Edits made by the external agent appear **live** inside your open app window (in VM memory only) until you review and save them to disk.
-
-### Standalone Ephemeral MCP Sandbox
-
-```json
-{
-  "mcpServers": {
-    "sshell": {
-      "command": "sshell",
-      "args": ["mcp", "--standalone", "--mount", "/path/to/project"]
-    }
-  }
-}
-```
-
-Run `sshell mcp --print-config` anytime to print ready-to-paste JSON for your current setup.
-
----
-
-## 🧩 Building Apps on `sshell`
-
-Any desktop or agent-assisted app can be built on `sshell` using the exported TypeScript SDK.
-
-For an end-to-end walkthrough, read the **[Developer Guide](docs/developer-guide.md)**:
-automated jobs, offline web hosting, native-feeling notepad and Explorer-style
-apps, review/save workflows, MCP integration, packaging, and troubleshooting.
-
-### Architecture
-
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ Host Process (Node 24 + sshell SDK)                                  │
-│  • Native Window (macOS WKWebView / Windows Edge --app / Linux)      │
-│  • Control Server (127.0.0.1:<port>)                                 │
-│      ├── /*          ──▶ proxied over vsock to Guest App HTTP server │
-│      └── /__sshell/* ──▶ host-only CoW diff, commit, folder, & MCP   │
-└──────────────────────────────────┬───────────────────────────────────┘
-                                   │ 9p (CoW FS) + vsock (TCP, offline!)
-┌──────────────────────────────────▼───────────────────────────────────┐
-│ Isolated Linux VM (unkernel / WebAssembly, offline by default)       │
-│  • /app  (read-only MemoryFs carrying your app backend & UI)         │
-│  • /work (OverlayFs CoW over the user's host folder)                 │
-│  • Guest server listening on 127.0.0.1:<guestPort>                   │
-└──────────────────────────────────────────────────────────────────────┘
-```
-
-### 1. Add `sshell` and Boot Your Sandboxed App
+**A throwaway Linux box with no files and no network**
 
 ```sh
-npm install github:rwrife/sshell
+sshell --no-mount --no-net
 ```
 
-```ts
-import { MemoryFs } from "unkernel";
-import {
-  OverlayFs,
-  SandboxSession,
-  openNativeAppWindow,
-  startControlServer,
-} from "sshell";
-
-const GUEST_PORT = 8080;
-
-// 1. Mount the user's workspace under Copy-on-Write protection
-const overlay = new OverlayFs("/path/to/user/workspace");
-
-// 2. Ship your guest backend & UI in a read-only MemoryFs mounted at /app
-const appFs = new MemoryFs();
-appFs.writeFile("/server.sh", `#!/bin/sh
-read -r req
-while IFS= read -r h; do h=$(printf '%s' "$h" | tr -d '\\r'); [ -z "$h" ] && break; done
-body="<h1>Hello from isolated Linux!</h1><p>Files in /work: $(ls /work | wc -l)</p>"
-printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nContent-Length: %s\\r\\nConnection: close\\r\\n\\r\\n%s' "\${#body}" "$body"
-`, { mode: 0o755 });
-
-// 3. Boot the offline Linux VM
-const session = await SandboxSession.start({
-  distro: "alpine",
-  netMode: "none",
-  fs: overlay,
-  extraMounts: [{ guestPath: "/app", fs: appFs, options: { readOnly: true } }],
-});
-
-// 4. Start your server inside the guest and wait until it accepts connections over vsock
-const proc = await session.spawnPipes("/bin/sh", [
-  "-c",
-  `exec nc -lk -s 127.0.0.1 -p ${GUEST_PORT} -e /app/server.sh`,
-]);
-proc.stdout.cancel().catch(() => {});
-proc.stderr.cancel().catch(() => {});
-await session.waitForPort(GUEST_PORT);
-
-// 5. Expose the guest app + Host Control Plane & Local MCP on 127.0.0.1
-const server = await startControlServer({
-  session,
-  port: 4322,
-  guestPort: GUEST_PORT,
-  appName: "my-app",
-  registerSession: true,
-});
-
-// 6. Launch a desktop window (also handle signals/Quit; see the Developer Guide)
-openNativeAppWindow(server.launchUrl, {
-  title: "My Sandboxed App",
-  onWindowClosed: async () => {
-    await server.close();
-    await proc.close();
-    await session.stop();
-  },
-});
-```
-
-### 2. Install Your App with a Native Desktop Icon
-
-Use `installDesktopApp()` from `"sshell"` to create a macOS `.app` bundle, Windows Start Menu/Desktop `.lnk` shortcuts, or Linux `.desktop` entry — no Electron or Xcode needed:
-
-```ts
-import path from "node:path";
-import { installDesktopApp } from "sshell";
-
-await installDesktopApp({
-  id: "my-sandbox-app",
-  name: "My Sandbox App",
-  bundleId: "com.example.mysandboxapp",
-  description: "My isolated Linux desktop app",
-  version: "0.1.0",
-  executable: process.execPath,
-  args: [path.resolve("./dist/my-app.js")],
-});
-```
-
-### Security Boundary
-
-SDK sessions default to `netMode: "none"`, so guest processes cannot directly reach the host control server. Host controls require a per-session token or an `HttpOnly; SameSite=Strict` cookie established by the launch URL. The browser UI is trusted: its same-origin JavaScript can invoke controls, so never render untrusted active content there. Authorized local clients/MCP agents can also commit without an in-app confirmation. Commits validate paths, symlink boundaries, and (unless forced) host-file conflicts; file replacements are atomic, but multi-file commits are not rollback transactions. See the [Developer Guide's trust boundaries](docs/developer-guide.md#understand-the-boundaries) before exposing control capabilities.
-
-> See [`src/apps/notes/`](src/apps/notes/) for the complete reference implementation.
-
----
-
-## 🔧 Technical Reference & Development
-
-### Advanced Shell Examples
+**Keep a VM running after you close the terminal**
 
 ```sh
-# Pre-cache Debian 13 (~78 MB) in addition to the default Alpine image (~4 MB)
-sshell setup --distro debian
-
-# Mount a different folder at /work (CoW)
-sshell --mount ~/projects/my-app
-
-# Full filesystem isolation (mounts nothing from the host)
-sshell --no-mount
-
-# Allow host-machine loopback only (10.0.2.2 / host.sshell.local), blocking all internet & external DNS
-sshell --net=local
-
-# No network interface at all (fully offline)
-sshell --no-net
-
-# Full networking (the default) without the launch warning
-sshell --net
-
-# Run several VMs on private networks from a manifest (see docs/networking-guide.md)
-sshell network up examples/networks/web-db.network.json
-
-# Run a single command and review the diff on exit
-sshell -- sh -c "echo 'hello from Linux' > demo.txt"
-
-# Allocate custom virtual CPU cores (1–16) and RAM (64m–4g)
-sshell --cpus 4 --memory 3g
+sshell -d --name dev --preset node     # start in the background
+sshell vm attach dev                   # reconnect later (Ctrl+] to detach)
+sshell vm diff dev && sshell vm commit dev
+sshell vm stop dev
 ```
 
-### Alternative Install Options
+## 🧭 Advanced scenarios
 
-```sh
-# Install over SSH (recommended for private repos)
-npm install -g git+ssh://git@github.com/rwrife/sshell.git
+Each scenario links to step-by-step setup in the
+[advanced features guide](docs/advanced-features.md).
 
-# Pin to a specific release tag
-npm install -g github:rwrife/sshell#v0.1.0
-```
+| I want to… | How |
+| --- | --- |
+| Choose what the VM can see: another folder, no files, host-only or no network | [Shell options](docs/advanced-features.md#2-shell-options) |
+| Use sshell in scripts and CI, and understand when changes are kept | [Scripting and CI](docs/advanced-features.md#3-scripting-ci-and-one-shot-commands) |
+| Run Claude Code, Codex, Copilot, Gemini, PowerShell, Node or Python with one flag | [Presets](docs/advanced-features.md#5-presets-ai-coding-agents-and-toolchains) |
+| Prepare a laptop to work fully offline | [Layer caching and offline use](docs/advanced-features.md#6-preset-layer-caching-and-offline-use) |
+| Leave an agent or dev server running, reattach later, commit at the end | [Background VMs](docs/advanced-features.md#7-background-vms) |
+| Save results from automation only when checks pass | [Scripted background pipeline](docs/advanced-features.md#7-background-vms) |
+| Run a web tier and a database in separate VMs with strict firewall rules | [Multi-VM private networks](docs/advanced-features.md#8-multi-vm-private-networks) |
+| Lock an agent down to a few approved APIs | [Endpoint allowlists](docs/networking-guide.md#highly-restrictive-per-vm-endpoint-allowlists) |
+| Let Claude Desktop, Cursor or another MCP client work inside a sandbox | [Connect AI agents over MCP](docs/advanced-features.md#9-connect-ai-agents-over-mcp) |
+| Drive a warm VM from my own tool over HTTP | [Control server and HTTP API](docs/advanced-features.md#10-control-server-and-http-api) |
+| Try the sandboxed Notes and Explorer desktop apps | [Demo desktop apps](docs/advanced-features.md#11-demo-desktop-apps) |
+| Build my own desktop app whose backend runs in the VM | [SDK overview](docs/advanced-features.md#12-build-your-own-sandboxed-app) · [Developer guide](docs/developer-guide.md) |
+| Look up a command, environment variable or file location | [Reference](docs/advanced-features.md#13-reference) |
+| Fix something that isn't working | [Troubleshooting](docs/advanced-features.md#14-troubleshooting) |
 
-> **No Node.js?** Prebuilt standalone binaries (`sshell-macos-arm64`, `sshell-linux-x64`, `sshell-win-x64.exe`) are also published on **GitHub Releases**.
+## 📚 Documentation
 
-### CLI Modes & Flags
+- [Advanced features guide](docs/advanced-features.md) — every feature, with scenarios and reference
+- [Networking guide](docs/networking-guide.md) — manifests, rules, operations · [design](docs/networking-design.md)
+- [Developer guide](docs/developer-guide.md) — building apps on the SDK
+- [Background VM design](BACKGROUND_VMS.md) · [Original build plan](BUILD_PLAN.md)
 
-#### Mount Modes
-
-| Mode | Flag | Behavior |
-| --- | --- | --- |
-| **Current folder** *(default)* | *(none)* | Mounts `cwd` at `/work` with in-memory Copy-on-Write (`OverlayFs`) |
-| **Custom folder** | `--mount <path>` / `--workdir <path>` | Mounts `<path>` at `/work` with Copy-on-Write |
-| **Full isolation** | `--no-mount` | Mounts nothing from host disk; guest starts in ephemeral `/home/user` |
-
-#### Network Modes
-
-| Mode | Flag | Behavior |
-| --- | --- | --- |
-| **Full** *(default)* | *(none)* / `--net=full` / `--net` | Wide-open outbound access via host sockets (internet, LAN, host loopback via `10.0.2.2`). Without an explicit `--net`, a warning is printed on launch |
-| **Host loopback only** | `--net=local` / `--net local` | Reaches host `127.0.0.1` via `10.0.2.2` (`host.sshell.local` / `host.docker.internal`); all external IPs & external DNS blocked |
-| **Offline** | `--net=none` / `--no-net` | No `eth0` interface at all |
-| **Managed private networks** | `sshell network up <manifest>` | Multiple VMs on named networks with per-VM allowlists ([guide](docs/networking-guide.md)) |
-
-> `sshell app notes` and SDK sessions (`SandboxSession.start`) stay offline (`none`) unless networking is requested explicitly.
-
-#### Other Flags
-
-- `--preset <name>` — Premade launch config with auto-installed tools (repeatable or comma-separated; run `sshell presets` to list)
-- `--list-presets` — Print all available premade launch presets and exit
-- `--no-cache` — Disable preset layer caching (install freshly in RAM without reading or writing cache)
-- `--rebuild-cache` / `--refresh-cache` — Force rebuild cached preset layers for the selected distro
-- `--env <KEY[=VAL]>` — Pass an env var into the guest (omit `=VAL` to forward from host; repeatable)
-- `--distro alpine|debian` — Guest Linux distro (default: `alpine`)
-- `--cpus <n>` / `--cores <n>` — Virtual CPU cores (`1`–`16`, default: `1`; values `> 1` boot the SMP kernel over `worker_threads`)
-- `--memory <size>` / `--mem <size>` / `--ram <size>` — Fixed guest RAM (`64m`–`4g`, e.g. `512m`, `2g`, `3072`; default: `2048` MiB)
-- `--forward <host:guest>` — Forward host `127.0.0.1:<host>` to guest `127.0.0.1:<guest>` over `vsock` (works even with `--net=none`; repeatable)
-- `--dry-run` — Print unified diff on exit without prompting to commit
-- `--auto-discard` — Exit immediately without prompting, discarding all changes
-- `-- <command...>` — Run a non-interactive or TTY command instead of `/bin/sh`
-
-### MCP Tools & Local Control Server (`sshell serve`)
-
-Start a headless warm sandbox for native host apps:
-
-```sh
-sshell serve --mount ./my-project --port 4400
-```
-
-| MCP Tool | Control HTTP Endpoint (`/__sshell/*`) | Description |
-| --- | --- | --- |
-| `sandbox_exec` | `POST /__sshell/exec` | Execute a command inside the warm VM |
-| `sandbox_list_files` | — | List entries in the CoW `/work` filesystem |
-| `sandbox_read_file` | — | Read a UTF-8 file from `/work` |
-| `sandbox_write_file` | — | Write a UTF-8 file into `/work` (CoW memory, live cache refresh) |
-| `sandbox_status` | `GET /__sshell/status` | VM distro, workdir, network mode, and `OverlayFs` memory stats |
-| `sandbox_changes` | `GET /__sshell/changes` | Uncommitted additions, modifications, deletions & host conflicts |
-| `sandbox_diff` | `GET /__sshell/diff` | Unified text diffs (all or single path) |
-| `sandbox_commit` | `POST /__sshell/commit` | Atomically commit all or selected paths to host disk |
-| `sandbox_reset` | `POST /__sshell/discard` | Discard one path or reset entire CoW overlay instantaneously |
-| — | `GET /__sshell/events` | Server-Sent Events (SSE) stream of live `OverlayFs` mutations |
-| — | `POST /__sshell/pick-folder` / `switch-workdir` | Open native OS folder dialog or hot-swap `/work` live |
-| — | `POST /__sshell/mcp` / `GET /__sshell/mcp-config` | Streamable HTTP MCP endpoint & client config helper |
-
-### Local Development & SEA Binaries
-
-```sh
-git clone https://github.com/rwrife/sshell.git
-cd sshell
-npm install
-npm run typecheck     # TypeScript strict check
-npm run compile       # Compile ESM + type declarations to dist/ (commit dist/ when changing src/)
-npm test              # Run unit + live Alpine VM integration tests
-npm link              # Link local `sshell` CLI globally
-npm run setup         # Optional: pre-cache Alpine VM for offline use (otherwise automatic on first launch)
-npm run setup:notes   # Install the optional SShell Notes demo desktop app
-npm run sea:blob      # Bundle dist/bundle.cjs + dist/sea-prep.blob for Node SEA
-```
-
-Pushing a version tag (`git tag v0.1.0 && git push --tags`) triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build standalone zero-dependency Node 24 SEA executables for macOS arm64, Linux x64, and Windows x64 with `SHA256SUMS.txt`.
-
-See [`BUILD_PLAN.md`](BUILD_PLAN.md) for the original architecture and roadmap.
+Contributing: `npm ci && npm run typecheck && npm test`. See
+[Developing sshell itself](docs/advanced-features.md#15-developing-sshell-itself).
