@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startNotesApp, type RunningNotesApp } from "../src/apps/notes/index.js";
 import { parseForwardSpec } from "../src/backend/forward.js";
 import { parseCliArgs } from "../src/cli.js";
-import { handleMcpMessage } from "../src/control/mcp.js";
+import {
+  forwardMcpToLiveSession,
+  handleMcpMessage,
+} from "../src/control/mcp.js";
+import { readActiveSession } from "../src/control/session-file.js";
 
 describe("port forward & subcommand CLI parsing", () => {
   it("parses --forward specs cleanly", () => {
@@ -56,9 +60,20 @@ describe("port forward & subcommand CLI parsing", () => {
       { hostPort: 5432, guestPort: 5432 },
     ]);
 
-    const mcpOpts = parseCliArgs(["mcp", "--net"]);
+    const mcpOpts = parseCliArgs([
+      "mcp",
+      "--net",
+      "--attach",
+      "--url",
+      "http://127.0.0.1:4321/__sshell/mcp",
+      "--token",
+      "secret",
+    ]);
     expect(mcpOpts.mode).toBe("mcp");
     expect(mcpOpts.enableNet).toBe(true);
+    expect(mcpOpts.attach).toBe(true);
+    expect(mcpOpts.mcpUrl).toBe("http://127.0.0.1:4321/__sshell/mcp");
+    expect(mcpOpts.mcpToken).toBe("secret");
   });
 });
 
@@ -89,13 +104,103 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
   it(
     "boots real offline Linux VM, serves Note Taker over vsock, enforces CoW, commits selectively, and serves MCP tools",
     async () => {
-      app = await startNotesApp({
-        workdir: hostDir,
-        distro: "alpine",
-        enableNet: false,
-        port: 0,
-        noOpen: true,
-      });
+      const sessionDir = await fsp.mkdtemp(
+        path.join(os.tmpdir(), "sshell-session-reg-"),
+      );
+      try {
+        app = await startNotesApp({
+          workdir: hostDir,
+          distro: "alpine",
+          enableNet: false,
+          port: 0,
+          noOpen: true,
+          registerSession: true,
+          sessionDir,
+        });
+
+        // Session file auto-discovery works
+        const active = await readActiveSession(sessionDir);
+        expect(active).not.toBeNull();
+        expect(active?.mcpUrl).toBe(app.server.mcpUrl);
+        expect(active?.token).toBe(app.server.token);
+
+        // External MCP client talks to the live Note Taker VM over HTTP /__sshell/mcp
+        // using only session.json auto-discovery (exactly what `sshell mcp --attach` does)
+        const bridgeInit = await forwardMcpToLiveSession(
+          { jsonrpc: "2.0", id: 101, method: "initialize" },
+          { sessionDir },
+        );
+        expect(
+          (bridgeInit?.result as { serverInfo: { name: string } }).serverInfo
+            .name,
+        ).toBe("sshell");
+
+        const bridgeTools = await forwardMcpToLiveSession(
+          { jsonrpc: "2.0", id: 102, method: "tools/list" },
+          { sessionDir },
+        );
+        const toolNames = (
+          bridgeTools?.result as { tools: Array<{ name: string }> }
+        ).tools.map((t) => t.name);
+        expect(toolNames).toContain("sandbox_exec");
+        expect(toolNames).toContain("sandbox_write_file");
+        expect(toolNames).toContain("sandbox_list_files");
+        expect(toolNames).toContain("sandbox_status");
+
+        // External agent writes a note via MCP -> immediately visible in Note Taker API!
+        const writeViaMcp = await forwardMcpToLiveSession(
+          {
+            jsonrpc: "2.0",
+            id: 103,
+            method: "tools/call",
+            params: {
+              name: "sandbox_write_file",
+              arguments: {
+                path: "agent-draft.md",
+                content: "# From External Agent\n\nWritten over local MCP.\n",
+              },
+            },
+          },
+          { sessionDir },
+        );
+        expect(writeViaMcp?.error).toBeUndefined();
+
+        const agentNoteRes = await fetch(
+          `${app.server.url}/api/note?path=agent-draft.md`,
+        );
+        expect(agentNoteRes.status).toBe(200);
+        expect(await agentNoteRes.text()).toContain("Written over local MCP.");
+
+        // MCP config endpoint returns copyable stdio + HTTP snippets
+        const mcpCfgRes = await fetch(`${app.server.url}/__sshell/mcp-config`, {
+          headers: { Authorization: `Bearer ${app.server.token}` },
+        });
+        expect(mcpCfgRes.status).toBe(200);
+        const mcpCfg = (await mcpCfgRes.json()) as {
+          mcpUrl: string;
+          stdioConfig: unknown;
+          httpConfig: unknown;
+        };
+        expect(mcpCfg.mcpUrl).toContain("/__sshell/mcp");
+        expect(mcpCfg.stdioConfig).toBeTruthy();
+        expect(mcpCfg.httpConfig).toBeTruthy();
+
+        // Clean up agent-draft.md before continuing remaining assertions
+        await forwardMcpToLiveSession(
+          {
+            jsonrpc: "2.0",
+            id: 104,
+            method: "tools/call",
+            params: {
+              name: "sandbox_reset",
+              arguments: { path: "agent-draft.md" },
+            },
+          },
+          { sessionDir },
+        );
+      } finally {
+        await fsp.rm(sessionDir, { recursive: true, force: true });
+      }
 
       const base = app.server.url;
       const authHeaders = {

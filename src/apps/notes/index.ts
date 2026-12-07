@@ -62,6 +62,10 @@ export interface NotesAppOptions {
   noOpen?: boolean;
   /** Open in the default browser instead of a native app window (useful for Safari "Add to Dock" PWA) */
   preferBrowser?: boolean;
+  /** Register running session in ~/.sshell/session.json for `sshell mcp --attach` */
+  registerSession?: boolean;
+  /** Optional custom directory for session.json (primarily for tests) */
+  sessionDir?: string;
 }
 
 export interface RunningNotesApp {
@@ -124,32 +128,34 @@ export async function startNotesApp(
   }
 
   let server: ControlServer;
+  const commonServerOpts = {
+    session,
+    guestPort: NOTES_GUEST_PORT,
+    appName: "notes",
+    registerSession: options.registerSession,
+    sessionDir: options.sessionDir,
+    onShutdownRequested,
+  };
   try {
     if (options.port !== undefined) {
       server = await startControlServer({
-        session,
+        ...commonServerOpts,
         port: options.port,
-        guestPort: NOTES_GUEST_PORT,
-        onShutdownRequested,
       });
     } else {
       // Prefer stable default port 4321 so installed PWAs reconnect cleanly,
       // falling back to an ephemeral port if 4321 is already in use.
       try {
         server = await startControlServer({
-          session,
+          ...commonServerOpts,
           port: DEFAULT_NOTES_HOST_PORT,
-          guestPort: NOTES_GUEST_PORT,
-          onShutdownRequested,
         });
       } catch (err) {
         const code = (err as { code?: unknown })?.code;
         if (code !== "EADDRINUSE") throw err;
         server = await startControlServer({
-          session,
+          ...commonServerOpts,
           port: 0,
-          guestPort: NOTES_GUEST_PORT,
-          onShutdownRequested,
         });
       }
     }
@@ -184,7 +190,10 @@ export async function runNotesAppCli(options: NotesAppOptions): Promise<number> 
     resolveDone = resolve;
   });
 
-  const app = await startNotesApp(options, () => resolveDone());
+  const app = await startNotesApp(
+    { ...options, registerSession: options.registerSession ?? true },
+    () => resolveDone(),
+  );
 
   const onSignal = (): void => {
     resolveDone();
@@ -198,6 +207,7 @@ export async function runNotesAppCli(options: NotesAppOptions): Promise<number> 
       `SShell Notes running inside isolated ${options.distro} Linux VM\n` +
         `  App URL:  ${app.server.launchUrl}\n` +
         `  PWA URL:  ${app.server.url}/\n` +
+        `  MCP URL:  ${app.server.mcpUrl} (or run "sshell mcp --attach")\n` +
         `  Workdir:  ${app.session.fs.hostDir} (Copy-on-Write protected)\n` +
         `  Network:  ${options.enableNet ? "enabled" : "offline (vsock only)"}\n` +
         `  Close the app window, click Quit, or press Ctrl+C to stop.\n`,

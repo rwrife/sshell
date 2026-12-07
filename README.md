@@ -100,21 +100,40 @@ Authenticated endpoints (`Authorization: Bearer <token>`):
 - `POST /__sshell/discard` — instant rollback of a single path or entire session (`{ "path": "..." }`)
 - `POST /__sshell/switch-workdir` / `POST /__sshell/pick-folder` — hot-swap mounted host folder
 
-### Built-in MCP Server for AI Agents (`sshell mcp`)
-Expose the ephemeral Linux sandbox directly to MCP-compatible agents (Claude Desktop, Cursor, Antigravity, etc.):
+### Built-in Local MCP Server for External AI Agents (`sshell mcp`)
+External MCP-compatible agents (Claude Desktop, Cursor, Antigravity, Codex, etc.) can send commands and read/write files directly inside **either your live running desktop app (`SShell Notes` / `sshell serve`) or a standalone ephemeral VM**:
+
+#### 1. Attach to a live running `SShell Notes` or `sshell serve` VM (recommended)
+Every running `SShell Notes` or `sshell serve` instance exposes a local Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (mode `0600`).
+
+Point any stdio MCP client at `sshell mcp --attach` (or click **Agent (MCP)** right inside the **SShell Notes** top bar to copy the JSON):
 
 ```json
 {
   "mcpServers": {
     "sshell": {
       "command": "sshell",
-      "args": ["mcp", "--workdir", "/path/to/project"]
+      "args": ["mcp", "--attach"]
     }
   }
 }
 ```
 
-Tools exposed: `sandbox_exec`, `sandbox_read_file`, `sandbox_changes`, `sandbox_diff`, `sandbox_commit`, `sandbox_reset`.
+When an external agent runs `sandbox_exec` or `sandbox_write_file`, the edits appear **live** inside your open **SShell Notes** window (in VM memory) for you to review and commit!
+
+#### 2. Standalone ephemeral MCP sandbox
+```json
+{
+  "mcpServers": {
+    "sshell": {
+      "command": "sshell",
+      "args": ["mcp", "--standalone", "--workdir", "/path/to/project"]
+    }
+  }
+}
+```
+
+Tools exposed: `sandbox_exec`, `sandbox_list_files`, `sandbox_read_file`, `sandbox_write_file`, `sandbox_status`, `sandbox_changes`, `sandbox_diff`, `sandbox_commit`, `sandbox_reset`.
 
 ---
 
