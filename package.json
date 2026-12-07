@@ -20,7 +20,8 @@
     "dist/**/*.js.map",
     "README.md",
     "BACKGROUND_VMS.md",
-    "docs/developer-guide.md",
+    "docs/*.md",
+    "examples/**/*.json",
     "BUILD_PLAN.md"
   ],
   "engines": {

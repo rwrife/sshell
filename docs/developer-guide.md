@@ -33,10 +33,11 @@ have TypeScript declarations. No Docker daemon or hypervisor is required.
 | Host a web UI with review/save controls | `startControlServer({ guestPort })` | Same-origin host controls |
 | Ship a notepad or file explorer | Guest app + host controls + `openNativeAppWindow()` | User reviews before host writes |
 
-The bundled **SShell Notes** is the notepad/editor reference. This checkout does
-not contain a separate Explorer demo or an `sshell explorer` command; the
-[Explorer-style recipe](#explorer-style-app) below describes how to build one
-using the same primitives.
+The bundled **SShell Notes** (`sshell notes`) is the notepad/editor reference and
+**SShell Explorer** (`sshell explorer`) is the file-explorer reference; their
+sources live in `src/apps/notes/` and `src/apps/explorer/`. The
+[Explorer-style recipe](#explorer-style-app) below explains how to build a
+similar app from the same primitives.
 
 ## Set up a development project
 
