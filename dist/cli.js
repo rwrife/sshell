@@ -764,7 +764,7 @@ export async function runCli(argv, deps = {}) {
                 return await (opts.appName === "explorer" ? runExplorerAppCli : runNotesAppCli)({
                     workdir,
                     distro: opts.distro,
-                    // The Notes app stays offline unless networking is requested explicitly.
+                    // Built-in apps stay offline unless networking is requested explicitly.
                     netMode: opts.explicitNet ? opts.netMode : "none",
                     cpus: opts.cpus,
                     memoryMiB: opts.memoryMiB,
