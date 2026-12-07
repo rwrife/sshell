@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "networks": {
+    "backend": {
+      "connections": [{ "from": "web", "to": "db", "tcp": [5432] }]
+    }
+  },
+  "services": {
+    "web": {
+      "networks": ["backend"],
+      "egress": "internet",
+      "command": "printf '#!/bin/sh\\nprintf \"HTTP/1.0 200 OK\\\\r\\\\n\\\\r\\\\n\"; echo \"web says: $(nc -w 2 db 5432 </dev/null)\"\\n' > /tmp/http && chmod +x /tmp/http && exec nc -lk -p 8080 -e /tmp/http",
+      "publish": [{ "hostPort": 8080, "guestPort": 8080 }],
+      "access": {
+        "ingress": [{ "from": { "host": true }, "tcp": [8080] }]
+      }
+    },
+    "db": {
+      "networks": ["backend"],
+      "egress": "none",
+      "command": "exec nc -lk -p 5432 -e /bin/echo hello-from-db",
+      "access": {
+        "ingress": [{ "from": { "service": "web" }, "tcp": [5432] }],
+        "egress": []
+      }
+    }
+  }
+}

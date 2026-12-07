@@ -88,7 +88,7 @@ describe("managed VM registry and real detached lifecycle", () => {
   });
 
   it("survives launcher exit, reattaches to the same PTY, protects CoW, and detects crashes", async () => {
-    const started = await cli("-d", "--name", "dev", "--memory", "512m", "--mount", dir, "--env", "INSTANCE_TEST_TOKEN=test-runtime-value");
+    const started = await cli("-d", "--name", "dev", "--memory", "512m", "--net", "none", "--mount", dir, "--env", "INSTANCE_TEST_TOKEN=test-runtime-value");
     expect(started.stdout.trim()).toBe("dev");
     const record = await readInstance("dev");
     expect(record.state).toBe("running");

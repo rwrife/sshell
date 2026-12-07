@@ -76,6 +76,7 @@ export async function startSessionWithPresets(
     const session = await SandboxSession.start({
       distro: options.distro,
       netMode,
+      ...(options.netDevice ? { netDevice: options.netDevice } : {}),
       cpus: options.cpus,
       memoryMiB: options.memoryMiB,
       fs: options.fs,
@@ -99,6 +100,7 @@ export async function startSessionWithPresets(
   const session = await SandboxSession.start({
     distro: options.distro,
     netMode,
+    ...(options.netDevice ? { netDevice: options.netDevice } : {}),
     cpus: options.cpus,
     memoryMiB: options.memoryMiB,
     fs: options.fs,
