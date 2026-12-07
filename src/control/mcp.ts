@@ -274,6 +274,14 @@ export async function handleMcpMessage(
         }
 
         if (name === "sandbox_list_files") {
+          if (!session.fs) {
+            return ok({
+              isError: true,
+              content: [
+                { type: "text", text: "No host directory mounted (--no-mount)." },
+              ],
+            });
+          }
           const dir =
             typeof args.path === "string" && args.path.length > 0
               ? args.path
@@ -290,12 +298,28 @@ export async function handleMcpMessage(
         }
 
         if (name === "sandbox_read_file") {
+          if (!session.fs) {
+            return ok({
+              isError: true,
+              content: [
+                { type: "text", text: "No host directory mounted (--no-mount)." },
+              ],
+            });
+          }
           const p = String(args.path ?? "");
           const text = await session.fs.readText(p);
           return ok({ content: [{ type: "text", text }] });
         }
 
         if (name === "sandbox_write_file") {
+          if (!session.fs) {
+            return ok({
+              isError: true,
+              content: [
+                { type: "text", text: "No host directory mounted (--no-mount)." },
+              ],
+            });
+          }
           const p = String(args.path ?? "");
           const content = String(args.content ?? "");
           if (!p) {
@@ -328,7 +352,7 @@ export async function handleMcpMessage(
         }
 
         if (name === "sandbox_status") {
-          const changes = await session.fs.collectChanges();
+          const changes = session.fs ? await session.fs.collectChanges() : [];
           return ok({
             content: [
               {
@@ -336,10 +360,12 @@ export async function handleMcpMessage(
                 text: JSON.stringify(
                   {
                     distro: session.distro,
-                    workdir: session.fs.hostDir,
+                    workdir: session.fs?.hostDir ?? null,
+                    mounted: Boolean(session.fs),
+                    netMode: session.netMode,
                     enableNet: session.enableNet,
                     changeCount: changes.length,
-                    stats: session.fs.getStats(),
+                    stats: session.fs?.getStats() ?? null,
                     forwards: session.getActiveForwards(),
                   },
                   null,
@@ -351,6 +377,26 @@ export async function handleMcpMessage(
         }
 
         if (name === "sandbox_changes") {
+          if (!session.fs) {
+            return ok({
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify(
+                    {
+                      workdir: null,
+                      mounted: false,
+                      summary: "No host directory mounted (--no-mount).",
+                      changes: [],
+                      conflicts: [],
+                    },
+                    null,
+                    2,
+                  ),
+                },
+              ],
+            });
+          }
           const changes = await session.fs.collectChanges();
           const conflicts = await session.fs.detectHostConflicts(changes);
           return ok({
@@ -377,6 +423,13 @@ export async function handleMcpMessage(
         }
 
         if (name === "sandbox_diff") {
+          if (!session.fs) {
+            return ok({
+              content: [
+                { type: "text", text: "No host directory mounted (--no-mount)." },
+              ],
+            });
+          }
           const targetPath =
             typeof args.path === "string"
               ? args.path.replace(/^\/+/, "")
@@ -391,6 +444,14 @@ export async function handleMcpMessage(
         }
 
         if (name === "sandbox_commit") {
+          if (!session.fs) {
+            return ok({
+              isError: true,
+              content: [
+                { type: "text", text: "No host directory mounted (--no-mount)." },
+              ],
+            });
+          }
           const paths = Array.isArray(args.paths)
             ? args.paths.map(String)
             : undefined;
@@ -417,6 +478,14 @@ export async function handleMcpMessage(
         }
 
         if (name === "sandbox_reset") {
+          if (!session.fs) {
+            return ok({
+              isError: true,
+              content: [
+                { type: "text", text: "No host directory mounted (--no-mount)." },
+              ],
+            });
+          }
           if (typeof args.path === "string" && args.path.length > 0) {
             session.fs.discardPath(args.path);
             await session.dropGuestFsCache();

@@ -12,7 +12,11 @@ import {
 } from "./apps/notes/index.js";
 import { parseForwardSpec, type ForwardSpec } from "./backend/forward.js";
 import { SandboxSession } from "./backend/session.js";
-import type { DistroName, SandboxBackend } from "./backend/types.js";
+import type {
+  DistroName,
+  NetworkMode,
+  SandboxBackend,
+} from "./backend/types.js";
 import { UnkernelBackend } from "./backend/unkernel.js";
 import { runMcpBridge, runMcpServer } from "./control/mcp.js";
 import { startControlServer } from "./control/server.js";
@@ -39,7 +43,12 @@ export interface CliOptions {
   appName?: string;
   appAction: AppAction;
   distro: DistroName;
+  /** Network isolation mode: "none" (default) | "local" (host loopback only) | "full" (internet) */
+  netMode: NetworkMode;
+  /** Convenience boolean: true when netMode !== "none" */
   enableNet: boolean;
+  /** Whether to mount a host directory at /work (false when --no-mount is set) */
+  mount: boolean;
   dryRun: boolean;
   autoDiscard: boolean;
   workdir: string;
@@ -76,10 +85,14 @@ Demo App (separate installer built on top of sshell):
 
 Options:
   --distro <name>        Guest Linux distro: alpine (default) | debian
-  --net                  Enable host networking inside the sandbox (off by default)
+  --mount <path>         Host directory to mount at /work (default: current directory)
+  --workdir <path>       Alias for --mount <path>
+  --no-mount             Do not mount any host directory (full filesystem isolation)
+  --net[=<mode>]         Networking mode: none (default) | local (host 10.0.2.2 only) | full (internet)
+                         Bare "--net" is shorthand for "--net=full"
   --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
   --port <port>          Host port for "app notes" or "serve" (notes defaults to 4321)
-  --desktop              Desktop launch mode (uses ~/Documents/SShell Notes if no --workdir)
+  --desktop              Desktop launch mode (uses ~/Documents/SShell Notes if no --mount)
   --browser              Open in default browser instead of native app window (for PWA install)
   --no-open              Do not auto-open the native app window for "app notes"
   --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
@@ -92,10 +105,18 @@ Options:
   --token <token>        Explicit Bearer token for "mcp --attach"
   --dry-run              Show diff on exit, never prompt to commit
   --auto-discard         Exit immediately without prompting; discard all changes
-  --workdir <path>       Host directory to mount (defaults to current working directory)
   -v, --version          Print version
   -h, --help             Show help
 `;
+
+function parseNetMode(val: string): NetworkMode {
+  if (val === "none" || val === "local" || val === "full") {
+    return val;
+  }
+  throw new Error(
+    `Invalid --net value ${JSON.stringify(val)}. Expected "none", "local", or "full".`,
+  );
+}
 
 export function parseCliArgs(
   argv: string[],
@@ -105,7 +126,9 @@ export function parseCliArgs(
     mode: "shell",
     appAction: "run",
     distro: "alpine",
+    netMode: "none",
     enableNet: false,
+    mount: true,
     dryRun: false,
     autoDiscard: false,
     workdir: cwd,
@@ -146,7 +169,31 @@ export function parseCliArgs(
     }
 
     if (arg === "--net") {
-      opts.enableNet = true;
+      const next = argv[i + 1];
+      if (next === "none" || next === "local" || next === "full") {
+        opts.netMode = next;
+        i++;
+      } else {
+        opts.netMode = "full";
+      }
+      opts.enableNet = opts.netMode !== "none";
+      continue;
+    }
+
+    if (arg.startsWith("--net=")) {
+      opts.netMode = parseNetMode(arg.slice("--net=".length));
+      opts.enableNet = opts.netMode !== "none";
+      continue;
+    }
+
+    if (arg === "--no-net") {
+      opts.netMode = "none";
+      opts.enableNet = false;
+      continue;
+    }
+
+    if (arg === "--no-mount") {
+      opts.mount = false;
       continue;
     }
 
@@ -231,11 +278,16 @@ export function parseCliArgs(
       continue;
     }
 
-    if (arg === "--workdir" || arg.startsWith("--workdir=")) {
-      const val =
-        arg === "--workdir" ? argv[++i] : arg.slice("--workdir=".length);
+    if (
+      arg === "--workdir" ||
+      arg.startsWith("--workdir=") ||
+      arg === "--mount" ||
+      arg.startsWith("--mount=")
+    ) {
+      const flag = arg.startsWith("--mount") ? "--mount" : "--workdir";
+      const val = arg === flag ? argv[++i] : arg.slice(flag.length + 1);
       if (!val) {
-        throw new Error("Missing path argument for --workdir.");
+        throw new Error(`Missing path argument for ${flag}.`);
       }
       opts.workdir = path.resolve(cwd, val);
       opts.explicitWorkdir = true;
@@ -311,6 +363,10 @@ export function parseCliArgs(
     break;
   }
 
+  if (!opts.mount && opts.explicitWorkdir) {
+    throw new Error("Cannot combine --no-mount with --mount or --workdir.");
+  }
+
   return opts;
 }
 
@@ -356,16 +412,19 @@ async function promptCommitDecision(
   }
 }
 
-async function runServeMode(opts: CliOptions, workdir: string): Promise<number> {
+async function runServeMode(
+  opts: CliOptions,
+  workdir: string | undefined,
+): Promise<number> {
   let resolveDone!: () => void;
   const done = new Promise<void>((resolve) => {
     resolveDone = resolve;
   });
 
-  const overlay = new OverlayFs(workdir);
+  const overlay = workdir ? new OverlayFs(workdir) : undefined;
   const session = await SandboxSession.start({
     distro: opts.distro,
-    enableNet: opts.enableNet,
+    netMode: opts.netMode,
     fs: overlay,
   });
 
@@ -390,11 +449,11 @@ async function runServeMode(opts: CliOptions, workdir: string): Promise<number> 
     });
 
     process.stdout.write(
-      `sshell control server running (${opts.distro}, ${opts.enableNet ? "net on" : "offline"})\n` +
+      `sshell control server running (${opts.distro}, net=${opts.netMode})\n` +
         `  API URL:  ${server.url}/__sshell/status\n` +
         `  MCP URL:  ${server.mcpUrl} (or run "sshell mcp --attach")\n` +
         `  Token:    ${server.token}\n` +
-        `  Workdir:  ${workdir}\n` +
+        `  Mount:    ${workdir ?? "(none — full filesystem isolation)"}\n` +
         `  Press Ctrl+C to stop.\n`,
     );
 
@@ -411,13 +470,19 @@ async function runServeMode(opts: CliOptions, workdir: string): Promise<number> 
   }
 }
 
-async function runMcpMode(opts: CliOptions, workdir: string): Promise<number> {
+async function runMcpMode(
+  opts: CliOptions,
+  workdir: string | undefined,
+): Promise<number> {
   if (opts.printConfig) {
     const active = await readActiveSession();
+    const standaloneArgs = ["mcp", "--standalone"];
+    if (workdir) standaloneArgs.push("--mount", workdir);
+    else standaloneArgs.push("--no-mount");
     const config = {
       mcpServers: {
         sshell: opts.standalone
-          ? { command: "sshell", args: ["mcp", "--standalone", "--workdir", workdir] }
+          ? { command: "sshell", args: standaloneArgs }
           : { command: "sshell", args: ["mcp", "--attach"] },
       },
       ...(active
@@ -444,9 +509,9 @@ async function runMcpMode(opts: CliOptions, workdir: string): Promise<number> {
     return 0;
   }
 
-  // Auto-attach when no explicit --workdir or --standalone was requested and a
-  // live SShell Notes / serve session is already running.
-  if (!opts.standalone && !opts.explicitWorkdir) {
+  // Auto-attach when no explicit --workdir/--no-mount/--standalone was requested
+  // and a live SShell Notes / serve session is already running.
+  if (!opts.standalone && !opts.explicitWorkdir && opts.mount) {
     const active = await readActiveSession();
     if (active) {
       process.stderr.write(
@@ -457,10 +522,10 @@ async function runMcpMode(opts: CliOptions, workdir: string): Promise<number> {
     }
   }
 
-  const overlay = new OverlayFs(workdir);
+  const overlay = workdir ? new OverlayFs(workdir) : undefined;
   const session = await SandboxSession.start({
     distro: opts.distro,
-    enableNet: opts.enableNet,
+    netMode: opts.netMode,
     fs: overlay,
   });
   try {
@@ -600,33 +665,41 @@ export async function runCli(
     }
   }
 
-  // In --desktop app mode with no explicit --workdir, auto-create and use
-  // ~/Documents/SShell Notes so launching from a desktop icon works cleanly.
-  const workdir =
-    opts.mode === "app" && opts.desktop && !opts.explicitWorkdir
-      ? await ensureDefaultNotesDir()
-      : path.resolve(opts.workdir);
-  try {
-    const stat = await fsp.stat(workdir);
-    if (!stat.isDirectory()) {
-      process.stderr.write(`sshell: workdir is not a directory: ${workdir}\n`);
+  // Resolve optional mounted host directory (undefined when --no-mount is set)
+  let workdir: string | undefined;
+  if (opts.mount) {
+    workdir =
+      opts.mode === "app" && opts.desktop && !opts.explicitWorkdir
+        ? await ensureDefaultNotesDir()
+        : path.resolve(opts.workdir);
+    try {
+      const stat = await fsp.stat(workdir);
+      if (!stat.isDirectory()) {
+        process.stderr.write(`sshell: mount path is not a directory: ${workdir}\n`);
+        return 1;
+      }
+    } catch (err) {
+      process.stderr.write(
+        `sshell: cannot access mount path ${workdir}: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
       return 1;
     }
-  } catch (err) {
-    process.stderr.write(
-      `sshell: cannot access workdir ${workdir}: ${err instanceof Error ? err.message : String(err)}\n`,
-    );
-    return 1;
   }
 
   // Built-in apps
   if (opts.mode === "app") {
     if (opts.appName === "notes") {
+      if (!workdir) {
+        process.stderr.write(
+          "sshell: app notes requires a mounted directory (do not pass --no-mount)\n",
+        );
+        return 2;
+      }
       try {
         return await runNotesAppCli({
           workdir,
           distro: opts.distro,
-          enableNet: opts.enableNet,
+          netMode: opts.netMode,
           port: opts.port,
           noOpen: opts.noOpen,
           preferBrowser: opts.preferBrowser,
@@ -639,7 +712,7 @@ export async function runCli(
       }
     }
     process.stderr.write(
-      `sshell: unknown app ${JSON.stringify(opts.appName)}. Available apps: notes\n`,
+      `sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`,
     );
     return 2;
   }
@@ -667,13 +740,14 @@ export async function runCli(
   }
 
   // Standard interactive / command shell mode
-  const overlay = new OverlayFs(workdir);
+  const overlay = workdir ? new OverlayFs(workdir) : undefined;
   const backend = deps.backend ?? new UnkernelBackend();
 
   let exitCode: number;
   try {
     exitCode = await backend.run({
       distro: opts.distro,
+      netMode: opts.netMode,
       enableNet: opts.enableNet,
       fs: overlay,
       command: opts.command,
@@ -686,7 +760,7 @@ export async function runCli(
     return 1;
   }
 
-  if (opts.autoDiscard) {
+  if (opts.autoDiscard || !overlay || !workdir) {
     return exitCode;
   }
 

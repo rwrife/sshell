@@ -11,6 +11,7 @@ export class UnkernelBackend implements SandboxBackend {
   async run(options: SandboxOptions): Promise<number> {
     const session = await SandboxSession.start({
       distro: options.distro,
+      netMode: options.netMode,
       enableNet: options.enableNet,
       fs: options.fs,
     });

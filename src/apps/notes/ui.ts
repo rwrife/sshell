@@ -585,7 +585,8 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
       const vm = await vmRes.json();
       const st = await statusRes.json();
       state.workdir = st.workdir || "/work";
-      $("vmInfoText").textContent = vm.kernel + " · " + (st.enableNet ? "Net On" : "Offline");
+      const netLabel = st.netMode === "full" ? "Internet" : st.netMode === "local" ? "Host Only" : "Offline";
+      $("vmInfoText").textContent = vm.kernel + " · " + netLabel;
       $("workdirFoot").textContent = state.workdir;
       $("workdirFoot").title = "Host workdir (CoW protected): " + state.workdir;
     } catch {

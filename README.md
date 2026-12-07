@@ -71,8 +71,8 @@ Beyond an interactive secure shell, `sshell` provides an **SDK and runtime for b
 
 ## Table of Contents
 
-1. [Core `sshell` Setup (macOS, Windows, Linux)](#1-core-sshell-setup-macos-windows-linux)
-2. [Using the Ephemeral Secure Shell CLI](#2-using-the-ephemeral-secure-shell-cli)
+1. [Installing & Setting Up the `sshell` Terminal Application](#1-installing--setting-up-the-sshell-terminal-application)
+2. [Using the `sshell` Terminal Application](#2-using-the-sshell-terminal-application)
 3. [Demo App: SShell Notes (Separate Installer)](#3-demo-app-sshell-notes-separate-installer)
 4. [Connecting External AI Agents (Local MCP) & Native Apps](#4-connecting-external-ai-agents-local-mcp--native-apps)
 5. [Building New Applications on Top of `sshell`](#5-building-new-applications-on-top-of-sshell)
@@ -80,61 +80,110 @@ Beyond an interactive secure shell, `sshell` provides an **SDK and runtime for b
 
 ---
 
-## 1. Core `sshell` Setup (macOS, Windows, Linux)
+## 1. Installing & Setting Up the `sshell` Terminal Application
 
-### Prerequisites
-- **Node.js 24+** (`node -v`) on macOS, Windows, or Linux (or download a prebuilt zero-dependency binary from GitHub Releases).
+### Option A: Install via npm / Source (macOS, Windows, Linux)
 
-### Install from Source (Current Repository)
+Requires **Node.js 24+** (`node -v`).
 
 ```sh
 git clone https://github.com/rwrife/sshell.git
 cd sshell
 npm install
 npm run build
-npm link        # puts `sshell` on your PATH globally
+npm link        # installs the `sshell` command globally on your PATH
 ```
 
-*(Once published to npm, this collapses to `npm install -g sshell`.)*
-
-### Initialize the Offline Linux VM
-
-Pre-download and verify the Linux distro image once so every future `sshell` invocation boots offline in `< 1s`:
+Verify the CLI is installed:
 
 ```sh
-sshell setup                 # pre-caches Alpine Linux (~4 MB)
+sshell --version
+sshell --help
+```
+
+*(Once published to npm, installing collapses to `npm install -g sshell`.)*
+
+### Option B: Standalone Zero-Dependency Binary (No Node.js Required)
+
+Download the prebuilt Node SEA executable for your OS from **GitHub Releases**:
+- **macOS (Apple Silicon)**: `sshell-macos-arm64` → `chmod +x sshell-macos-arm64 && mv sshell-macos-arm64 /usr/local/bin/sshell`
+- **Linux (x64)**: `sshell-linux-x64` → `chmod +x sshell-linux-x64 && mv sshell-linux-x64 ~/.local/bin/sshell`
+- **Windows (x64)**: `sshell-win-x64.exe` → rename to `sshell.exe` and place in a folder on your `PATH`
+
+### Pre-Cache the Offline Linux VM (Recommended Once)
+
+```sh
+sshell setup                 # pre-caches Alpine Linux (~4 MB) for instant offline boots
 sshell setup --distro debian # optional: pre-cache Debian 13 (~78 MB)
 ```
 
-> `sshell setup` only prepares the core `sshell` runtime — it does **not** install any demo desktop apps. To install the optional **SShell Notes** demo app, see [Section 3](#3-demo-app-sshell-notes-separate-installer).
+> `sshell setup` only prepares the core `sshell` terminal runtime — it does **not** install any demo desktop apps. To install the optional **SShell Notes** demo app, see [Section 3](#3-demo-app-sshell-notes-separate-installer).
 
 ---
 
-## 2. Using the Ephemeral Secure Shell CLI
+## 2. Using the `sshell` Terminal Application
 
-Run `sshell` from any directory to drop into an isolated Linux shell mounted at `/work`:
+### Basic Usage
 
 ```sh
-# Interactive Alpine Linux shell over the current directory
+# Launch an interactive isolated Alpine Linux shell mounted to your current directory
 sshell
 
-# Run a single command and review changes before committing
+# Run a single command inside the sandbox and inspect/commit changes on exit
 sshell -- sh -c "echo 'hello from Linux' > demo.txt"
 
-# Preview the unified diff on exit without prompting to commit
-sshell --dry-run -- sh -c "sed -i 's/foo/bar/g' README.md"
+# Use Debian instead of Alpine
+sshell --distro debian
+```
 
-# Discard all changes immediately on exit
-sshell --auto-discard -- sh -c "rm -rf *"
+### Filesystem Mounting Modes
 
-# Use Debian, enable host networking, or target a different folder
-sshell --distro debian --net --workdir ./my-project
+| Mode | Command | Behavior |
+| --- | --- | --- |
+| **Current folder** *(default)* | `sshell` | Mounts your current directory at `/work` via in-memory Copy-on-Write (`OverlayFs`). Host disk is never modified until you review and commit. |
+| **Custom folder** | `sshell --mount /path/to/dir` *(or `--workdir /path/to/dir`)* | Mounts a different host folder at `/work` with Copy-on-Write protection. |
+| **No mount (full isolation)** | `sshell --no-mount` | Mounts **nothing** from the host filesystem. The guest boots into an ephemeral Linux rootfs with zero visibility into host files and exits immediately with no commit prompt. |
 
-# Forward a guest TCP port to host 127.0.0.1 over vsock (works even offline!)
+```sh
+# Default: current directory mounted at /work
+sshell
+
+# Mount a specific project folder
+sshell --mount ~/projects/my-app
+
+# Full filesystem isolation: zero host files mounted
+sshell --no-mount
+```
+
+### Networking Isolation Modes
+
+| Mode | Flag | Guest Access |
+| --- | --- | --- |
+| **No networking** *(default)* | *(default)* or `--net=none` / `--no-net` | Completely offline — guest has no network interface (`eth0` absent). |
+| **Local host only** | `--net=local` *(or `--net local`)* | Guest can reach services listening on the **host machine's `127.0.0.1`** via **`10.0.2.2`** (or `host.sshell.local` / `host.docker.internal`). **All internet IPs and external DNS lookups are blocked.** |
+| **Full internet** | `--net=full` *(or `--net full` / `--net`)* | Full outbound internet access through host sockets (e.g. `apk add`, `apt`, `curl`, `npm`). |
+
+```sh
+# Offline by default (no internet, no host network)
+sshell
+
+# Host-only local access: talk to a host dev server / DB / Ollama on 127.0.0.1:8000 with internet blocked
+sshell --net=local -- sh -c "wget -qO- http://10.0.2.2:8000/health"
+sshell --net=local -- sh -c "wget -qO- http://host.sshell.local:8000/health"
+
+# Full internet access (e.g. install packages inside the ephemeral VM)
+sshell --net=full --distro alpine
+
+# Maximum isolation: no mounted host files AND no network at all
+sshell --no-mount --net=none
+
+# Expose a server running INSIDE the guest to host 127.0.0.1:3000 over vsock (works even with --net=none!)
 sshell --forward 3000:3000
 ```
 
-When you exit a session with edits, `sshell` prints a colorized summary and asks before touching your disk:
+### Review & Explicit Commit Workflow
+
+When you exit a mounted session with filesystem edits, `sshell` prints a colorized summary and prompts before writing anything to your host disk:
 
 ```text
 Session changes:
@@ -145,7 +194,10 @@ Session changes:
 Apply changes to /path/to/your/project? [y]es / [d]iff / [N]o:
 ```
 
-Commits are pre-validated against `../` path traversal, symlink escapes, and external host-file conflicts, then written atomically via sibling temp files + `rename`.
+- Press **`d`** to inspect unified diffs for all modified text files (binary files are summarized safely).
+- Press **`y`** to validate paths (blocking `../` traversal, symlink escapes, and external host conflicts) and commit atomically via sibling temp files + `rename`.
+- Press **`Enter` / `n`** to discard everything cleanly.
+- Use **`--dry-run`** to print the unified diff on exit without prompting, or **`--auto-discard`** to exit immediately discarding all changes.
 
 ---
 

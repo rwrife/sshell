@@ -3,10 +3,22 @@ import type { ForwardSpec } from "./forward.js";
 
 export type DistroName = "alpine" | "debian";
 
+/**
+ * Guest networking isolation mode:
+ * - "none"  : No network interface at all (offline default)
+ * - "local" : Host loopback ONLY via gateway 10.0.2.2 / host.sshell.local (internet & external DNS blocked)
+ * - "full"  : Full internet access through host sockets
+ */
+export type NetworkMode = "none" | "local" | "full";
+
 export interface SandboxOptions {
   distro: DistroName;
-  enableNet: boolean;
-  fs: OverlayFs;
+  /** Network isolation mode (defaults to "none"; overrides legacy `enableNet`). */
+  netMode?: NetworkMode;
+  /** Legacy boolean alias: true -> "full", false -> "none". */
+  enableNet?: boolean;
+  /** Copy-on-Write OverlayFs mounted at /work. Omit for full filesystem isolation (--no-mount). */
+  fs?: OverlayFs;
   command?: string[];
   forwards?: ForwardSpec[];
 }
