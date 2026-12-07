@@ -2,6 +2,18 @@
   "name": "vesyx",
   "version": "0.1.0",
   "description": "Vesyx — instant, isolated Linux execution over WebAssembly with copy-on-write filesystem and sandboxed application SDK",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rwrife/vesyx.git"
+  },
+  "homepage": "https://github.com/rwrife/vesyx#readme",
+  "bugs": {
+    "url": "https://github.com/rwrife/vesyx/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,14 +24,15 @@
     }
   },
   "bin": {
-    "vesyx": "./dist/cli.js",
-    "ves": "./dist/cli.js"
+    "vesyx": "dist/cli.js",
+    "ves": "dist/cli.js"
   },
   "files": [
     "dist/**/*.js",
     "dist/**/*.d.ts",
     "dist/**/*.js.map",
     "README.md",
+    "assets/hero.png",
     "BACKGROUND_VMS.md",
     "docs/*.md",
     "examples/**/*.json",
@@ -33,7 +46,8 @@
     "dev": "tsx src/cli.ts",
     "compile": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=1 --no-file-parallelism",
+    "test:package": "node scripts/smoke-package.mjs",
     "test:watch": "vitest",
     "setup": "npm run compile && node dist/cli.js setup",
     "setup:notes": "npm run compile && node dist/cli.js app notes install",
@@ -44,7 +58,8 @@
     "explorer": "npm run compile && node dist/cli.js explorer",
     "bundle": "node scripts/bundle.mjs",
     "sea:blob": "npm run bundle && node --experimental-sea-config sea-config.json",
-    "prepublishOnly": "npm run typecheck && npm run compile && npm test"
+    "prepack": "npm run compile",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "dependencies": {
     "unkernel": "^0.3.0-261202-b033dc7"

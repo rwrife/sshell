@@ -334,6 +334,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
         await fsp.rm(tmpRoot, { recursive: true, force: true });
       }
     },
-    60_000,
+    // NTFS layer copies can take longer than a minute even with 2 GiB guests.
+    process.platform === "win32" ? 180_000 : 60_000,
   );
 });
