@@ -511,7 +511,7 @@ holds the authority to commit.
 
 ## 13. Reference
 
-The legacy `sshell` executable, `SSHELL_*` variables, on-disk paths and API endpoints remain supported. `VESYX_NO_NET_WARNING` is also accepted and takes precedence over `SSHELL_NO_NET_WARNING`.
+The CLI is available as `vesyx` or `ves`. Existing `SSHELL_*` variables, on-disk paths and API endpoints remain supported; update old `sshell` executable references to `vesyx`. `VESYX_NO_NET_WARNING` is also accepted and takes precedence over `SSHELL_NO_NET_WARNING`.
 
 ### Commands
 
