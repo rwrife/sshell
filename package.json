@@ -1,11 +1,16 @@
 {
   "name": "sshell",
   "version": "0.1.0",
-  "description": "Cross-Platform Ephemeral Secure Shell — zero-dependency isolated Linux shell over WebAssembly with Copy-on-Write filesystem and explicit commit workflow",
+  "description": "Cross-Platform Ephemeral Secure Shell — zero-dependency isolated Linux shell over WebAssembly with Copy-on-Write filesystem, explicit commit workflow, and sandboxed desktop apps",
   "type": "module",
   "bin": {
     "sshell": "./dist/cli.js"
   },
+  "files": [
+    "dist/",
+    "README.md",
+    "BUILD_PLAN.md"
+  ],
   "engines": {
     "node": ">=24.0.0"
   },
@@ -15,8 +20,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "setup": "npm run build && node dist/cli.js setup",
+    "uninstall:desktop": "node dist/cli.js uninstall",
+    "notes": "npm run build && node dist/cli.js notes",
     "bundle": "node scripts/bundle.mjs",
-    "sea:blob": "npm run bundle && node --experimental-sea-config sea-config.json"
+    "sea:blob": "npm run bundle && node --experimental-sea-config sea-config.json",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
   },
   "dependencies": {
     "unkernel": "^0.3.0-261202-b033dc7"

@@ -6,7 +6,10 @@ import readline from "node:readline/promises";
 import sea from "node:sea";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
-import { runNotesAppCli } from "./apps/notes/index.js";
+import {
+  ensureDefaultNotesDir,
+  runNotesAppCli,
+} from "./apps/notes/index.js";
 import { parseForwardSpec, type ForwardSpec } from "./backend/forward.js";
 import { SandboxSession } from "./backend/session.js";
 import type { DistroName, SandboxBackend } from "./backend/types.js";
@@ -21,8 +24,9 @@ import {
 } from "./fs/commit.js";
 import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs, type FsChange } from "./fs/overlay-fs.js";
+import { runSetup, runUninstall } from "./setup/install.js";
 
-export type CliMode = "shell" | "app" | "serve" | "mcp";
+export type CliMode = "shell" | "app" | "serve" | "mcp" | "setup" | "uninstall";
 
 export interface CliOptions {
   mode: CliMode;
@@ -32,6 +36,11 @@ export interface CliOptions {
   dryRun: boolean;
   autoDiscard: boolean;
   workdir: string;
+  explicitWorkdir: boolean;
+  desktop: boolean;
+  system: boolean;
+  skipDistro: boolean;
+  desktopShortcut: boolean;
   port?: number;
   noOpen: boolean;
   preferBrowser: boolean;
@@ -43,7 +52,10 @@ export interface CliOptions {
 
 export const HELP_TEXT = `Usage:
   sshell [options] [-- <command...>]
-  sshell app notes [options]     Launch the sandboxed Note Taker desktop UX
+  sshell notes [options]         Launch the sandboxed Note Taker desktop UX
+  sshell app notes [options]     Alias for "sshell notes"
+  sshell setup [options]         Install desktop icon/launcher & pre-cache Linux VM
+  sshell uninstall [options]     Remove desktop icon/launcher installed by setup
   sshell serve [options]         Run a warm sandbox with Local Control HTTP API
   sshell mcp [options]           Run sshell as a stdio MCP server for AI agents
 
@@ -51,9 +63,13 @@ Options:
   --distro <name>        Guest Linux distro: alpine (default) | debian
   --net                  Enable host networking inside the sandbox (off by default)
   --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
-  --port <port>          Host port for "app" or "serve" (app notes defaults to 4321)
+  --port <port>          Host port for "notes" or "serve" (notes defaults to 4321)
+  --desktop              Desktop launch mode (uses ~/Documents/SShell Notes if no --workdir)
   --browser              Open in default browser instead of native app window (for PWA install)
-  --no-open              Do not auto-open the native app window for "app notes"
+  --no-open              Do not auto-open the native app window for "notes"
+  --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
+  --skip-distro          Skip pre-caching Linux distro image during "setup"
+  --no-desktop-shortcut  Skip Desktop shortcut on Windows during "setup"
   --dry-run              Show diff on exit, never prompt to commit
   --auto-discard         Exit immediately without prompting; discard all changes
   --workdir <path>       Host directory to mount (defaults to current working directory)
@@ -72,6 +88,11 @@ export function parseCliArgs(
     dryRun: false,
     autoDiscard: false,
     workdir: cwd,
+    explicitWorkdir: false,
+    desktop: false,
+    system: false,
+    skipDistro: false,
+    desktopShortcut: true,
     noOpen: false,
     preferBrowser: false,
     forwards: [],
@@ -125,6 +146,26 @@ export function parseCliArgs(
       continue;
     }
 
+    if (arg === "--desktop") {
+      opts.desktop = true;
+      continue;
+    }
+
+    if (arg === "--system") {
+      opts.system = true;
+      continue;
+    }
+
+    if (arg === "--skip-distro") {
+      opts.skipDistro = true;
+      continue;
+    }
+
+    if (arg === "--no-desktop-shortcut") {
+      opts.desktopShortcut = false;
+      continue;
+    }
+
     if (arg === "--distro" || arg.startsWith("--distro=")) {
       const val =
         arg === "--distro" ? argv[++i] : arg.slice("--distro=".length);
@@ -144,6 +185,7 @@ export function parseCliArgs(
         throw new Error("Missing path argument for --workdir.");
       }
       opts.workdir = path.resolve(cwd, val);
+      opts.explicitWorkdir = true;
       continue;
     }
 
@@ -193,6 +235,14 @@ export function parseCliArgs(
       }
       if (arg === "mcp") {
         opts.mode = "mcp";
+        continue;
+      }
+      if (arg === "setup") {
+        opts.mode = "setup";
+        continue;
+      }
+      if (arg === "uninstall") {
+        opts.mode = "uninstall";
         continue;
       }
     }
@@ -338,7 +388,72 @@ export async function runCli(
     return 0;
   }
 
-  const workdir = path.resolve(opts.workdir);
+  // Setup & Uninstall subcommands (do not require cwd validation)
+  if (opts.mode === "setup") {
+    try {
+      process.stdout.write("Setting up sshell and SShell Notes desktop app...\n");
+      const res = await runSetup({
+        distro: opts.distro,
+        skipDistro: opts.skipDistro,
+        system: opts.system,
+        desktopShortcut: opts.desktopShortcut,
+        workdir: opts.explicitWorkdir ? opts.workdir : undefined,
+      });
+      if (res.distroCached) {
+        process.stdout.write(`  Linux VM:   Cached ${opts.distro} image (${res.distroCached})\n`);
+      }
+      process.stdout.write(`  Notes dir:  ${res.notesDir}\n`);
+      for (const p of res.installedPaths) {
+        process.stdout.write(`  Installed:  ${p}\n`);
+      }
+      if (res.platform === "darwin") {
+        process.stdout.write(
+          "\nDone! Open SShell Notes from ~/Applications (or Spotlight), or drag it to your Dock.\n",
+        );
+      } else if (res.platform === "win32") {
+        process.stdout.write(
+          "\nDone! Launch SShell Notes from the Start Menu or your Desktop shortcut.\n",
+        );
+      } else {
+        process.stdout.write(
+          "\nDone! Launch SShell Notes from your desktop application menu.\n",
+        );
+      }
+      return 0;
+    } catch (err) {
+      process.stderr.write(
+        `sshell: setup failed: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
+      return 1;
+    }
+  }
+
+  if (opts.mode === "uninstall") {
+    try {
+      const removed = await runUninstall({ system: opts.system });
+      if (removed.length === 0) {
+        process.stdout.write("No installed SShell Notes desktop launcher found.\n");
+      } else {
+        for (const p of removed) {
+          process.stdout.write(`Removed: ${p}\n`);
+        }
+        process.stdout.write("Your notes folder was left untouched.\n");
+      }
+      return 0;
+    } catch (err) {
+      process.stderr.write(
+        `sshell: uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
+      return 1;
+    }
+  }
+
+  // In --desktop app mode with no explicit --workdir, auto-create and use
+  // ~/Documents/SShell Notes so launching from a desktop icon works cleanly.
+  const workdir =
+    opts.mode === "app" && opts.desktop && !opts.explicitWorkdir
+      ? await ensureDefaultNotesDir()
+      : path.resolve(opts.workdir);
   try {
     const stat = await fsp.stat(workdir);
     if (!stat.isDirectory()) {

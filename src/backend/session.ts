@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsp from "node:fs/promises";
 import path from "node:path";
 import sea from "node:sea";
 import { fileURLToPath } from "node:url";
@@ -304,6 +305,22 @@ export class SandboxSession {
         timeout: 2000,
       })
       .catch(() => {});
+  }
+
+  /**
+   * Hot-swap the mounted OverlayFs to a different host directory without
+   * rebooting the guest VM, dropping Linux VFS caches so new files appear
+   * immediately.
+   */
+  async switchWorkdir(newHostDir: string): Promise<string> {
+    const resolved = path.resolve(newHostDir);
+    const stat = await fsp.stat(resolved);
+    if (!stat.isDirectory()) {
+      throw new Error(`Not a directory: ${resolved}`);
+    }
+    this.fs.switchHostDir(resolved);
+    await this.dropGuestFsCache();
+    return resolved;
   }
 
   /**

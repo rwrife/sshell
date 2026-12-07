@@ -3,6 +3,7 @@ import http from "node:http";
 import type { SandboxSession } from "../backend/session.js";
 import { commitOverlay, ConflictError, SecurityError } from "../fs/commit.js";
 import { formatChangesDiff, formatSummary, isBinaryBuffer } from "../fs/diff.js";
+import { pickHostFolder } from "../utils/dialog.js";
 
 export interface ControlServerOptions {
   session: SandboxSession;
@@ -310,6 +311,63 @@ export async function startControlServer(
             return;
           }
           sendJson(res, 200, result);
+          return;
+        }
+
+        if (method === "POST" && urlObj.pathname === "/__sshell/pick-folder") {
+          const raw = await readRequestBody(req);
+          const body = raw.byteLength
+            ? (JSON.parse(raw.toString("utf8")) as { force?: boolean })
+            : {};
+          if (!body.force) {
+            const pending = await session.fs.collectChanges();
+            if (pending.length > 0) {
+              sendJson(res, 409, {
+                error: "uncommitted",
+                changeCount: pending.length,
+                message: `You have ${pending.length} uncommitted change(s). Commit or discard before switching folders.`,
+              });
+              return;
+            }
+          }
+          const picked = await pickHostFolder(
+            "Choose a folder for SShell Notes",
+            session.fs.hostDir,
+          );
+          if (!picked) {
+            sendJson(res, 200, { cancelled: true, workdir: session.fs.hostDir });
+            return;
+          }
+          const switched = await session.switchWorkdir(picked);
+          sendJson(res, 200, { ok: true, workdir: switched });
+          return;
+        }
+
+        if (method === "POST" && urlObj.pathname === "/__sshell/switch-workdir") {
+          const raw = await readRequestBody(req);
+          const body = raw.byteLength
+            ? (JSON.parse(raw.toString("utf8")) as {
+                path?: string;
+                force?: boolean;
+              })
+            : {};
+          if (!body.path || typeof body.path !== "string") {
+            sendJson(res, 400, { error: 'Missing required "path" string' });
+            return;
+          }
+          if (!body.force) {
+            const pending = await session.fs.collectChanges();
+            if (pending.length > 0) {
+              sendJson(res, 409, {
+                error: "uncommitted",
+                changeCount: pending.length,
+                message: `You have ${pending.length} uncommitted change(s). Commit or discard before switching folders.`,
+              });
+              return;
+            }
+          }
+          const switched = await session.switchWorkdir(body.path);
+          sendJson(res, 200, { ok: true, workdir: switched });
           return;
         }
 

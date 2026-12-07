@@ -280,6 +280,44 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         mcpChanges?.result as { content: Array<{ text: string }> }
       ).content[0].text;
       expect(mcpText).toContain("agent.md");
+
+      // 12. Hot-swap workdir via Control API rejects while uncommitted, then succeeds with force
+      const secondDir = await fsp.mkdtemp(
+        path.join(os.tmpdir(), "sshell-notes-dir2-"),
+      );
+      try {
+        await fsp.writeFile(
+          path.join(secondDir, "second.md"),
+          "# Second Workspace\n\nSwitched cleanly.\n",
+        );
+
+        const blockedSwitch = await fetch(`${base}/__sshell/switch-workdir`, {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ path: secondDir }),
+        });
+        expect(blockedSwitch.status).toBe(409);
+
+        const okSwitch = await fetch(`${base}/__sshell/switch-workdir`, {
+          method: "POST",
+          headers: { ...authHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ path: secondDir, force: true }),
+        });
+        expect(okSwitch.status).toBe(200);
+
+        const switchedNotesRes = await fetch(`${base}/api/notes`);
+        const switchedNotes = (await switchedNotesRes.json()) as Array<{
+          path: string;
+          title: string;
+        }>;
+        expect(switchedNotes).toHaveLength(1);
+        expect(switchedNotes[0]).toMatchObject({
+          path: "second.md",
+          title: "Second Workspace",
+        });
+      } finally {
+        await fsp.rm(secondDir, { recursive: true, force: true });
+      }
     },
     30_000,
   );
