@@ -45,6 +45,8 @@ export async function startSessionWithPresets(options) {
         const session = await SandboxSession.start({
             distro: options.distro,
             netMode,
+            cpus: options.cpus,
+            memoryMiB: options.memoryMiB,
             fs: options.fs,
             mountPoint: options.mountPoint,
             extraMounts: options.extraMounts,
@@ -64,6 +66,8 @@ export async function startSessionWithPresets(options) {
     const session = await SandboxSession.start({
         distro: options.distro,
         netMode,
+        cpus: options.cpus,
+        memoryMiB: options.memoryMiB,
         fs: options.fs,
         mountPoint: options.mountPoint,
         extraMounts: options.extraMounts,
@@ -91,6 +95,8 @@ export class UnkernelBackend {
             distro: options.distro,
             netMode: options.netMode,
             enableNet: options.enableNet,
+            cpus: options.cpus,
+            memoryMiB: options.memoryMiB,
             fs: options.fs,
             presets: options.presets,
             env: options.env,

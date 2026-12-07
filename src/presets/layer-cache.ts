@@ -1,10 +1,14 @@
+import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createImageFromKwsparse } from "unkernel";
+import { promisify } from "node:util";
+import { createImageFromKwsparse, readKwsparse } from "unkernel";
 import unkernelPkg from "unkernel/package.json" with { type: "json" };
+
+const execFileAsync = promisify(execFile);
 import {
   getBundledDataDiskTemplate,
   SandboxSession,
@@ -232,21 +236,171 @@ async function isValidCachedLayer(layer: PlannedLayer): Promise<boolean> {
   }
 }
 
+async function writeAllAt(
+  fh: fsp.FileHandle,
+  data: Uint8Array,
+  offset: number,
+): Promise<void> {
+  let written = 0;
+  while (written < data.byteLength) {
+    const res = await fh.write(
+      data,
+      written,
+      data.byteLength - written,
+      offset + written,
+    );
+    if (res.bytesWritten <= 0) {
+      throw new Error("Short write while writing sparse layer image");
+    }
+    written += res.bytesWritten;
+  }
+}
+
+async function markWindowsSparse(filePath: string): Promise<boolean> {
+  try {
+    await execFileAsync("fsutil", ["sparse", "setflag", filePath], {
+      windowsHide: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function queryWindowsAllocatedRanges(
+  filePath: string,
+  fileSize: number,
+): Promise<Array<{ offset: number; length: number }> | undefined> {
+  try {
+    const { stdout } = await execFileAsync(
+      "fsutil",
+      ["sparse", "queryrange", filePath],
+      { windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+    );
+    const ranges: Array<{ offset: number; length: number }> = [];
+    for (const line of stdout.split(/\r?\n/)) {
+      const match = line.match(/0x([0-9a-f]+).*?0x([0-9a-f]+)/i);
+      if (!match) continue;
+      const offset = Number.parseInt(match[1], 16);
+      const length = Number.parseInt(match[2], 16);
+      if (!Number.isFinite(offset) || !Number.isFinite(length) || length <= 0) {
+        continue;
+      }
+      if (offset >= fileSize) continue;
+      ranges.push({
+        offset,
+        length: Math.min(length, fileSize - offset),
+      });
+    }
+    return ranges.length > 0 ? ranges : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function cloneSparseWindows(
+  src: string,
+  dest: string,
+): Promise<boolean> {
+  const srcStat = await fsp.stat(src);
+  const ranges = await queryWindowsAllocatedRanges(src, srcStat.size);
+  if (!ranges) return false;
+
+  const emptyFh = await fsp.open(dest, "w");
+  await emptyFh.close();
+  if (!(await markWindowsSparse(dest))) {
+    await fsp.rm(dest, { force: true }).catch(() => {});
+    return false;
+  }
+
+  const inFh = await fsp.open(src, "r");
+  const outFh = await fsp.open(dest, "r+");
+  try {
+    await outFh.truncate(srcStat.size);
+    const CHUNK = 1024 * 1024;
+    const buf = Buffer.allocUnsafe(CHUNK);
+    for (const range of ranges) {
+      let remaining = range.length;
+      let pos = range.offset;
+      while (remaining > 0) {
+        const toRead = Math.min(CHUNK, remaining);
+        const { bytesRead } = await inFh.read(buf, 0, toRead, pos);
+        if (bytesRead <= 0) break;
+        await writeAllAt(outFh, buf.subarray(0, bytesRead), pos);
+        pos += bytesRead;
+        remaining -= bytesRead;
+      }
+    }
+    await outFh.datasync();
+    return true;
+  } catch {
+    await fsp.rm(dest, { force: true }).catch(() => {});
+    return false;
+  } finally {
+    await inFh.close().catch(() => {});
+    await outFh.close().catch(() => {});
+  }
+}
+
 /**
- * Copy a cached parent layer image into a new writable build image.
- * Uses zero-copy CoW reflink (`COPYFILE_FICLONE`) on APFS / Btrfs / XFS and
- * falls back to standard file copy where reflinks are unavailable.
+ * Copy a cached parent layer image into a new writable build image while
+ * preserving sparseness (the ext4 template has a 4 GiB logical size with only
+ * ~2 MiB allocated):
+ * - APFS / Btrfs / XFS: zero-copy CoW reflink (`COPYFILE_FICLONE`)
+ * - Linux ext4 / tmpfs: `cp --sparse=always` (kernel `SEEK_DATA`/`SEEK_HOLE`)
+ * - Windows NTFS: `fsutil sparse queryrange` + `fsutil sparse setflag`
+ * - Fallback: standard `fsp.copyFile`
  */
 async function cloneLayerImage(src: string, dest: string): Promise<void> {
   try {
     await fsp.copyFile(src, dest, fs.constants.COPYFILE_FICLONE);
+    return;
   } catch {
-    await fsp.copyFile(src, dest);
+    // Reflink unavailable on this filesystem; fall through to sparse copy
   }
+
+  if (process.platform === "linux") {
+    try {
+      await execFileAsync("cp", ["--sparse=always", "--", src, dest]);
+      return;
+    } catch {
+      await fsp.rm(dest, { force: true }).catch(() => {});
+    }
+  } else if (process.platform === "win32") {
+    if (await cloneSparseWindows(src, dest)) {
+      return;
+    }
+  }
+
+  await fsp.copyFile(src, dest);
 }
 
 async function createBaseDataDisk(dest: string): Promise<void> {
   const template = await getBundledDataDiskTemplate();
+  if (process.platform === "win32") {
+    // Mark the file sparse on NTFS BEFORE truncating to 4 GiB so Windows does
+    // not physically zero-fill 4 GiB on disk for ~2 MiB of ext4 metadata.
+    const emptyFh = await fsp.open(dest, "w");
+    await emptyFh.close();
+    if (await markWindowsSparse(dest)) {
+      const img = await readKwsparse(template);
+      const fh = await fsp.open(dest, "r+");
+      try {
+        await fh.truncate(img.size);
+        for (let i = 0; i < img.indices.length; i++) {
+          await writeAllAt(fh, img.block(i), img.indices[i] * img.blockSize);
+        }
+        await fh.datasync();
+        return;
+      } catch (err) {
+        await fsp.rm(dest, { force: true }).catch(() => {});
+        throw err;
+      } finally {
+        await fh.close().catch(() => {});
+      }
+    }
+    await fsp.rm(dest, { force: true }).catch(() => {});
+  }
   await createImageFromKwsparse(dest, template);
 }
 

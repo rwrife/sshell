@@ -301,6 +301,8 @@ export async function handleMcpMessage(session, req) {
                                 type: "text",
                                 text: JSON.stringify({
                                     distro: session.distro,
+                                    cpus: session.cpus,
+                                    memoryMiB: session.memoryMiB,
                                     workdir: session.fs?.hostDir ?? null,
                                     mounted: Boolean(session.fs),
                                     netMode: session.netMode,

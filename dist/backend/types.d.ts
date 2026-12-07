@@ -15,6 +15,10 @@ export interface SandboxOptions {
     netMode?: NetworkMode;
     /** Legacy boolean alias: true -> "full", false -> "none". */
     enableNet?: boolean;
+    /** Number of virtual CPU cores (1..16, default 1). */
+    cpus?: number;
+    /** Fixed guest RAM in MiB (64..4096, default 2048). */
+    memoryMiB?: number;
     /** Copy-on-Write OverlayFs mounted at /work. Omit for full filesystem isolation (--no-mount). */
     fs?: OverlayFs;
     command?: string[];

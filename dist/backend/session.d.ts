@@ -2,6 +2,20 @@ import { type CommandsOption, type ExecOptions, type ExecResult, type FsSource, 
 import type { OverlayFs } from "../fs/overlay-fs.js";
 import { type PortForward } from "./forward.js";
 import type { DistroName, NetworkMode } from "./types.js";
+export declare const DEFAULT_VM_CPUS = 1;
+export declare const MAX_VM_CPUS = 16;
+export declare const DEFAULT_VM_MEMORY_MIB = 2048;
+export declare const MIN_VM_MEMORY_MIB = 64;
+export declare const MAX_VM_MEMORY_MIB = 4096;
+/**
+ * Parse and validate a guest virtual CPU count (`1`..`MAX_VM_CPUS`).
+ */
+export declare function parseCpuCount(raw: string | number): number;
+/**
+ * Parse and validate a guest RAM specification into MiB (`MIN_VM_MEMORY_MIB`..`MAX_VM_MEMORY_MIB`).
+ * Accepts bare MiB numbers (e.g. `512`, `2048`) or unit-suffixed strings (`512m`, `2g`, `1.5gb`, `2048MiB`).
+ */
+export declare function parseMemoryMiB(raw: string | number): number;
 export interface ExtraMount {
     guestPath: string;
     fs: FsSource;
@@ -13,6 +27,10 @@ export interface SandboxSessionOptions {
     netMode?: NetworkMode;
     /** Legacy boolean alias: true -> "full", false -> "none". */
     enableNet?: boolean;
+    /** Number of virtual CPU cores (1..16, default 1). Values > 1 boot the SMP kernel via worker_threads. */
+    cpus?: number;
+    /** Fixed guest RAM in MiB (64..4096, default 2048). */
+    memoryMiB?: number;
     /** Optional Copy-on-Write OverlayFs mounted at `mountPoint` (omit for full isolation / --no-mount). */
     fs?: OverlayFs;
     /** Guest path where `fs` is mounted when provided (defaults to "/work"). */
@@ -58,6 +76,8 @@ export declare class SandboxSession {
     readonly distro: DistroName;
     readonly netMode: NetworkMode;
     readonly enableNet: boolean;
+    readonly cpus: number;
+    readonly memoryMiB: number;
     private readonly mounts;
     private readonly forwards;
     private readonly ownedDisks;

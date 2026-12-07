@@ -59,6 +59,8 @@ export async function startNotesApp(options, onShutdownRequested) {
     const session = await SandboxSession.start({
         distro: options.distro,
         netMode,
+        cpus: options.cpus,
+        memoryMiB: options.memoryMiB,
         fs: overlay,
         extraMounts: [
             {
