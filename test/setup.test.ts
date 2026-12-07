@@ -1,7 +1,8 @@
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SandboxSession } from "../src/backend/session.js";
 import { parseCliArgs } from "../src/cli.js";
 import {
   installDesktopApp,
@@ -46,8 +47,49 @@ describe("core sshell setup & separate desktop app installers", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     await fsp.rm(tmpRoot, { recursive: true, force: true });
   });
+
+  it("automatically prepares a cold cache and reuses it offline without setup", async () => {
+    vi.stubEnv("UNKERNEL_CACHE_DIR", tmpRoot);
+    vi.stubEnv("UNKERNEL_RELEASE_URL", "");
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    const first = await SandboxSession.start({
+      distro: "alpine",
+      netMode: "none",
+      memoryMiB: 256,
+    });
+    try {
+      expect((await first.exec("/bin/echo", ["first launch"])).stdout.trim())
+        .toBe("first launch");
+      expect(stderr.mock.calls.filter(([text]) =>
+        String(text).includes("Linux image automatically for first use"),
+      )).toHaveLength(1);
+    } finally {
+      await first.stop();
+    }
+
+    stderr.mockClear();
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    const second = await SandboxSession.start({
+      distro: "alpine",
+      netMode: "none",
+      memoryMiB: 256,
+    });
+    try {
+      expect((await second.exec("/bin/echo", ["cached launch"])).stdout.trim())
+        .toBe("cached launch");
+      expect(fetch).not.toHaveBeenCalled();
+      expect(stderr.mock.calls.some(([text]) =>
+        String(text).includes("Linux image automatically for first use"),
+      )).toBe(false);
+    } finally {
+      await second.stop();
+    }
+  }, 60_000);
 
   it("parses core setup vs separate notes install/uninstall CLI subcommands", () => {
     const setupOpts = parseCliArgs(["setup", "--skip-distro", "--distro", "debian"]);

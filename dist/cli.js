@@ -21,7 +21,7 @@ import { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheLis
 import { installNotesDesktopApp, runPlatformSetup, uninstallNotesDesktopApp, } from "./setup/install.js";
 export const HELP_TEXT = `Usage:
   sshell [options] [-- <command...>]
-  sshell setup [options]                   Prepare sshell (pre-cache offline Linux VM)
+  sshell setup [options]                   Optional: pre-cache Linux image for offline use
   sshell presets                           List all premade launch presets (--preset)
   sshell cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
   sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
@@ -32,6 +32,8 @@ Demo App (separate installer built on top of sshell):
   sshell app notes install [options]       Install the SShell Notes desktop app icon/launcher
   sshell app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
   sshell notes [install|uninstall]         Shorthand for "sshell app notes ..."
+
+Missing Linux images are downloaded automatically on first launch.
 
 Options:
   --preset <name>        Premade launch config with auto-installed tools (repeatable/comma-separated):
