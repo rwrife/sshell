@@ -1,0 +1,358 @@
+function distroPkgCmd(alpinePkgs, debianPkgs) {
+    return [
+        "if command -v apk >/dev/null 2>&1; then",
+        `  apk add --no-cache ${alpinePkgs};`,
+        "elif command -v apt-get >/dev/null 2>&1; then",
+        "  export DEBIAN_FRONTEND=noninteractive;",
+        "  apt-get update -qq &&",
+        `  apt-get install -y -qq --no-install-recommends ${debianPkgs};`,
+        "fi",
+    ].join(" ");
+}
+function npmGlobalInstallCmd(pkgSpec) {
+    // Ensure ~/.local/bin exists, bootstrap node/npm via unkernel's shim or
+    // system npm, install the global package, and symlink its bin entries into
+    // ~/.local/bin so they are always immediately on PATH.
+    return [
+        'mkdir -p "$HOME/.local/bin" &&',
+        "node --version >/dev/null &&",
+        `npm install -g --no-fund --no-audit ${pkgSpec} &&`,
+        'BIN_DIR="$(npm prefix -g)/bin" &&',
+        'if [ -d "$BIN_DIR" ]; then ln -sf "$BIN_DIR"/* "$HOME/.local/bin/" 2>/dev/null || true; fi',
+    ].join(" ");
+}
+export const LAUNCH_PRESETS = [
+    {
+        name: "claude",
+        aliases: ["claude-code", "anthropic"],
+        title: "Claude Code",
+        description: "Anthropic Claude Code CLI with git & ANTHROPIC_API_KEY forwarding",
+        defaultDistro: "alpine",
+        defaultNetMode: "full",
+        forwardEnv: ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_BASE_URL"],
+        setupSteps: [
+            {
+                label: "Installing git, curl, and CA certificates",
+                user: "root",
+                command: distroPkgCmd("git curl ca-certificates", "git curl ca-certificates"),
+            },
+            {
+                label: "Auto-installing Claude Code CLI",
+                user: "user",
+                command: "claude --version",
+                timeoutMs: 180_000,
+            },
+        ],
+        readyHint: "Run `claude` inside /work (edits stay in CoW memory until exit).",
+    },
+    {
+        name: "codex",
+        aliases: ["openai-codex", "openai"],
+        title: "OpenAI Codex CLI",
+        description: "OpenAI Codex coding agent (@openai/codex) with git & OPENAI_API_KEY forwarding",
+        defaultDistro: "debian",
+        defaultNetMode: "full",
+        forwardEnv: ["OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID"],
+        setupSteps: [
+            {
+                label: "Installing git, curl, and CA certificates",
+                user: "root",
+                command: distroPkgCmd("git curl ca-certificates", "git curl ca-certificates"),
+            },
+            {
+                label: "Auto-installing Node.js & @openai/codex",
+                user: "user",
+                command: npmGlobalInstallCmd("@openai/codex"),
+                timeoutMs: 240_000,
+            },
+        ],
+        readyHint: "Run `codex` inside /work (edits stay in CoW memory until exit).",
+    },
+    {
+        name: "copilot",
+        aliases: ["github-copilot", "gh-copilot", "gh"],
+        title: "GitHub Copilot & GitHub CLI",
+        description: "GitHub CLI (gh) + GitHub Copilot CLI (@github/copilot) with GITHUB_TOKEN forwarding",
+        defaultDistro: "debian",
+        defaultNetMode: "full",
+        forwardEnv: ["GITHUB_TOKEN", "GH_TOKEN"],
+        setupSteps: [
+            {
+                label: "Installing git, curl, and GitHub CLI (gh)",
+                user: "root",
+                command: distroPkgCmd("git curl ca-certificates github-cli", "git curl ca-certificates gh"),
+            },
+            {
+                label: "Auto-installing Node.js & @github/copilot",
+                user: "user",
+                command: npmGlobalInstallCmd("@github/copilot"),
+                timeoutMs: 240_000,
+            },
+        ],
+        readyHint: "Run `copilot` or `gh` inside /work (edits stay in CoW memory until exit).",
+    },
+    {
+        name: "antigravity",
+        aliases: ["agy", "google-antigravity", "gemini", "gemini-cli"],
+        title: "Google Antigravity / Gemini CLI",
+        description: "Google Gemini CLI (@google/gemini-cli) with git & GEMINI_API_KEY forwarding",
+        defaultDistro: "debian",
+        defaultNetMode: "full",
+        forwardEnv: [
+            "GEMINI_API_KEY",
+            "GOOGLE_API_KEY",
+            "GOOGLE_CLOUD_PROJECT",
+            "GOOGLE_CLOUD_LOCATION",
+        ],
+        setupSteps: [
+            {
+                label: "Installing git, curl, and CA certificates",
+                user: "root",
+                command: distroPkgCmd("git curl ca-certificates", "git curl ca-certificates"),
+            },
+            {
+                label: "Auto-installing Node.js & @google/gemini-cli",
+                user: "user",
+                command: npmGlobalInstallCmd("@google/gemini-cli"),
+                timeoutMs: 240_000,
+            },
+        ],
+        readyHint: "Run `gemini` inside /work (or connect Antigravity via `sshell mcp --attach`).",
+    },
+    {
+        name: "opencode",
+        aliases: ["open-code"],
+        title: "OpenCode CLI",
+        description: "OpenCode terminal AI coding agent with multi-provider API key forwarding",
+        defaultDistro: "alpine",
+        defaultNetMode: "full",
+        forwardEnv: [
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "GEMINI_API_KEY",
+            "OPENROUTER_API_KEY",
+        ],
+        setupSteps: [
+            {
+                label: "Installing git, curl, and CA certificates",
+                user: "root",
+                command: distroPkgCmd("git curl ca-certificates", "git curl ca-certificates"),
+            },
+            {
+                label: "Auto-installing OpenCode CLI",
+                user: "user",
+                command: "opencode --version",
+                timeoutMs: 180_000,
+            },
+        ],
+        readyHint: "Run `opencode` inside /work.",
+    },
+    {
+        name: "powershell",
+        aliases: ["pwsh", "ps"],
+        title: "PowerShell 7 (pwsh)",
+        description: "Microsoft PowerShell 7 for Linux (arm64) — launches straight into pwsh",
+        defaultDistro: "debian",
+        defaultNetMode: "full",
+        forwardEnv: [],
+        setupSteps: [
+            {
+                label: "Installing PowerShell 7 runtime dependencies",
+                user: "root",
+                command: [
+                    "if command -v apt-get >/dev/null 2>&1; then",
+                    "  export DEBIAN_FRONTEND=noninteractive;",
+                    "  apt-get update -qq &&",
+                    "  apt-get install -y -qq --no-install-recommends ca-certificates curl tar gzip &&",
+                    "  (apt-get install -y -qq --no-install-recommends libicu76 libssl3t64 2>/dev/null || apt-get install -y -qq --no-install-recommends libicu72 libssl3 2>/dev/null || true);",
+                    "elif command -v apk >/dev/null 2>&1; then",
+                    "  apk add --no-cache ca-certificates curl tar gzip icu-libs libssl3 libstdc++ libgcc;",
+                    "fi",
+                ].join(" "),
+                timeoutMs: 180_000,
+            },
+            {
+                label: "Downloading & installing PowerShell 7 (linux-arm64)",
+                user: "root",
+                command: [
+                    "if ! command -v pwsh >/dev/null 2>&1; then",
+                    '  PWSH_VER="${SSHELL_PWSH_VERSION:-7.5.0}";',
+                    '  mkdir -p /opt/microsoft/powershell/7 &&',
+                    '  curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VER}/powershell-${PWSH_VER}-linux-arm64.tar.gz" | tar -xz -C /opt/microsoft/powershell/7 &&',
+                    "  chmod +x /opt/microsoft/powershell/7/pwsh &&",
+                    "  ln -sf /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh;",
+                    "fi",
+                ].join(" "),
+                timeoutMs: 240_000,
+            },
+        ],
+        defaultCommand: ["pwsh", "-NoLogo"],
+        readyHint: "PowerShell 7 (pwsh) ready inside /work.",
+    },
+    {
+        name: "node",
+        aliases: ["nodejs", "js", "ts", "typescript"],
+        title: "Node.js & npm",
+        description: "Node.js, npm, git, and curl on lightweight Alpine Linux",
+        defaultDistro: "alpine",
+        defaultNetMode: "full",
+        forwardEnv: ["NPM_TOKEN"],
+        setupSteps: [
+            {
+                label: "Installing Node.js, npm, git, and curl",
+                user: "root",
+                command: distroPkgCmd("nodejs npm git curl ca-certificates", "nodejs npm git curl ca-certificates"),
+                timeoutMs: 180_000,
+            },
+        ],
+        readyHint: "Node.js & npm ready inside /work.",
+    },
+    {
+        name: "python",
+        aliases: ["py", "python3", "uv"],
+        title: "Python 3 & uv",
+        description: "Python 3, pip, git, and uv on lightweight Alpine Linux",
+        defaultDistro: "alpine",
+        defaultNetMode: "full",
+        forwardEnv: [],
+        setupSteps: [
+            {
+                label: "Installing Python 3, pip, git, and curl",
+                user: "root",
+                command: distroPkgCmd("python3 py3-pip git curl ca-certificates", "python3 python3-pip git curl ca-certificates"),
+                timeoutMs: 180_000,
+            },
+        ],
+        readyHint: "Python 3 (`python3`, `pip`, `uv`) ready inside /work.",
+    },
+    {
+        name: "dev",
+        aliases: ["devtools", "tools"],
+        title: "Developer Toolkit",
+        description: "git, curl, jq, ripgrep, vim, nano, python3, and nodejs on Alpine",
+        defaultDistro: "alpine",
+        defaultNetMode: "full",
+        forwardEnv: [],
+        setupSteps: [
+            {
+                label: "Installing developer tools (git, curl, jq, ripgrep, vim, python3, nodejs)",
+                user: "root",
+                command: distroPkgCmd("git curl ca-certificates jq ripgrep vim nano python3 nodejs npm", "git curl ca-certificates jq ripgrep vim nano python3 nodejs npm"),
+                timeoutMs: 180_000,
+            },
+        ],
+        readyHint: "Developer toolkit ready inside /work.",
+    },
+];
+const NET_RANK = {
+    none: 0,
+    local: 1,
+    full: 2,
+};
+/**
+ * Resolve a single preset by canonical name or alias (case-insensitive).
+ */
+export function findPreset(nameOrAlias) {
+    const key = nameOrAlias.trim().toLowerCase();
+    return LAUNCH_PRESETS.find((p) => p.name === key || p.aliases.includes(key));
+}
+/**
+ * Resolve one or more preset names (deduplicated, preserving order).
+ * Throws an informative Error listing valid preset names if any are unknown.
+ */
+export function resolvePresets(names) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of names) {
+        for (const part of raw.split(",")) {
+            const token = part.trim();
+            if (!token)
+                continue;
+            const preset = findPreset(token);
+            if (!preset) {
+                const available = LAUNCH_PRESETS.map((p) => p.name).join(", ");
+                throw new Error(`Unknown --preset ${JSON.stringify(token)}. Available presets: ${available}`);
+            }
+            if (!seen.has(preset.name)) {
+                seen.add(preset.name);
+                out.push(preset);
+            }
+        }
+    }
+    return out;
+}
+/**
+ * Compute merged distro, network mode, forwarded host env vars, and default
+ * command across one or more selected presets.
+ */
+export function mergePresetConfigs(presets, hostEnv = process.env) {
+    let recommendedDistro = "alpine";
+    let recommendedNetMode = "none";
+    const forwardedEnv = {};
+    let defaultCommand;
+    for (const p of presets) {
+        if (p.defaultDistro === "debian") {
+            recommendedDistro = "debian";
+        }
+        if (NET_RANK[p.defaultNetMode] > NET_RANK[recommendedNetMode]) {
+            recommendedNetMode = p.defaultNetMode;
+        }
+        for (const envName of p.forwardEnv) {
+            const val = hostEnv[envName];
+            if (val !== undefined && val !== "") {
+                forwardedEnv[envName] = val;
+            }
+        }
+        if (p.defaultCommand) {
+            defaultCommand = p.defaultCommand;
+        }
+    }
+    return {
+        presets: [...presets],
+        recommendedDistro,
+        recommendedNetMode,
+        forwardedEnv,
+        defaultCommand,
+    };
+}
+/**
+ * Execute all setup commands for the selected presets inside a booted
+ * SandboxSession, logging concise progress to `log`.
+ */
+export async function applyPresetsToSession(session, presets, options = {}) {
+    const log = options.log ?? ((msg) => process.stderr.write(`${msg}\n`));
+    for (const preset of presets) {
+        for (const step of preset.setupSteps) {
+            log(`[preset:${preset.name}] ${step.label}...`);
+            const res = await session.exec("/bin/sh", ["-c", step.command], {
+                user: step.user ?? "user",
+                env: options.env,
+                timeout: step.timeoutMs ?? 120_000,
+            });
+            if ((res.exitCode ?? 1) !== 0) {
+                const detail = (res.stderr || res.stdout || "").trim();
+                throw new Error(`Preset "${preset.name}" failed during "${step.label}" (exit ${res.exitCode})${detail ? `:\n${detail}` : ""}`);
+            }
+        }
+        log(`[preset:${preset.name}] ${preset.readyHint}`);
+    }
+}
+/**
+ * Format a readable table of all built-in presets for `sshell presets`.
+ */
+export function formatPresetsList() {
+    const lines = [
+        "Available premade launch presets (use with `sshell --preset <name>`):",
+        "",
+    ];
+    for (const p of LAUNCH_PRESETS) {
+        const aliasText = p.aliases.length > 0 ? ` (aliases: ${p.aliases.join(", ")})` : "";
+        const envText = p.forwardEnv.length > 0 ? `  env: ${p.forwardEnv.join(", ")}` : "";
+        lines.push(`  ${p.name.padEnd(13)} ${p.title}${aliasText}`);
+        lines.push(`                ${p.description}`);
+        lines.push(`                defaults: distro=${p.defaultDistro}, net=${p.defaultNetMode}${envText}`);
+    }
+    lines.push("", "Examples:", "  sshell --preset claude", "  sshell --preset codex --mount ./my-repo", "  sshell --preset copilot", "  sshell --preset antigravity", "  sshell --preset powershell", "  sshell --preset node,python");
+    return `${lines.join("\n")}\n`;
+}
+//# sourceMappingURL=index.js.map

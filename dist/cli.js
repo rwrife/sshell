@@ -16,10 +16,12 @@ import { readActiveSession } from "./control/session-file.js";
 import { commitChanges, commitOverlay, ConflictError, SecurityError, } from "./fs/commit.js";
 import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs } from "./fs/overlay-fs.js";
+import { applyPresetsToSession, formatPresetsList, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
 import { installNotesDesktopApp, runPlatformSetup, uninstallNotesDesktopApp, } from "./setup/install.js";
 export const HELP_TEXT = `Usage:
   sshell [options] [-- <command...>]
   sshell setup [options]                   Prepare sshell (pre-cache offline Linux VM)
+  sshell presets                           List all premade launch presets (--preset)
   sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
   sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
 
@@ -30,6 +32,10 @@ Demo App (separate installer built on top of sshell):
   sshell notes [install|uninstall]         Shorthand for "sshell app notes ..."
 
 Options:
+  --preset <name>        Premade launch config with auto-installed tools (repeatable/comma-separated):
+                         claude | codex | copilot | antigravity | opencode | powershell | node | python | dev
+  --list-presets         Print all available premade launch presets and exit
+  --env <KEY[=VAL]>      Pass an env var into the guest (omit =VAL to forward from host; repeatable)
   --distro <name>        Guest Linux distro: alpine (default) | debian
   --mount <path>         Host directory to mount at /work (default: current directory)
   --workdir <path>       Alias for --mount <path>
@@ -60,14 +66,18 @@ function parseNetMode(val) {
     }
     throw new Error(`Invalid --net value ${JSON.stringify(val)}. Expected "none", "local", or "full".`);
 }
-export function parseCliArgs(argv, cwd = process.cwd()) {
+export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
     const opts = {
         mode: "shell",
         appAction: "run",
         distro: "alpine",
+        explicitDistro: false,
         netMode: "none",
+        explicitNet: false,
         enableNet: false,
         mount: true,
+        presets: [],
+        env: {},
         dryRun: false,
         autoDiscard: false,
         workdir: cwd,
@@ -111,17 +121,52 @@ export function parseCliArgs(argv, cwd = process.cwd()) {
             else {
                 opts.netMode = "full";
             }
+            opts.explicitNet = true;
             opts.enableNet = opts.netMode !== "none";
             continue;
         }
         if (arg.startsWith("--net=")) {
             opts.netMode = parseNetMode(arg.slice("--net=".length));
+            opts.explicitNet = true;
             opts.enableNet = opts.netMode !== "none";
             continue;
         }
         if (arg === "--no-net") {
             opts.netMode = "none";
+            opts.explicitNet = true;
             opts.enableNet = false;
+            continue;
+        }
+        if (arg === "--list-presets") {
+            opts.mode = "presets";
+            continue;
+        }
+        if (arg === "--preset" || arg.startsWith("--preset=")) {
+            const val = arg === "--preset" ? argv[++i] : arg.slice("--preset=".length);
+            if (!val) {
+                throw new Error("Missing preset name for --preset.");
+            }
+            opts.presets.push(val);
+            continue;
+        }
+        if (arg === "--env" || arg.startsWith("--env=") || arg === "-e") {
+            const val = arg === "--env" || arg === "-e" ? argv[++i] : arg.slice("--env=".length);
+            if (!val) {
+                throw new Error("Missing KEY or KEY=VAL argument for --env.");
+            }
+            const eq = val.indexOf("=");
+            if (eq === -1) {
+                const hostVal = hostEnv[val];
+                if (hostVal !== undefined) {
+                    opts.env[val] = hostVal;
+                }
+            }
+            else {
+                const key = val.slice(0, eq);
+                if (!key)
+                    throw new Error(`Invalid --env specification: ${val}`);
+                opts.env[key] = val.slice(eq + 1);
+            }
             continue;
         }
         if (arg === "--no-mount") {
@@ -192,6 +237,7 @@ export function parseCliArgs(argv, cwd = process.cwd()) {
                 throw new Error(`Invalid --distro value ${JSON.stringify(val ?? "")}. Expected "alpine" or "debian".`);
             }
             opts.distro = val;
+            opts.explicitDistro = true;
             continue;
         }
         if (arg === "--workdir" ||
@@ -265,6 +311,10 @@ export function parseCliArgs(argv, cwd = process.cwd()) {
                 opts.mode = "setup";
                 continue;
             }
+            if (arg === "presets") {
+                opts.mode = "presets";
+                continue;
+            }
         }
         // Bare positional tokens treated as guest command to run
         opts.command = argv.slice(i);
@@ -272,6 +322,19 @@ export function parseCliArgs(argv, cwd = process.cwd()) {
     }
     if (!opts.mount && opts.explicitWorkdir) {
         throw new Error("Cannot combine --no-mount with --mount or --workdir.");
+    }
+    // Validate and apply preset defaults (explicit --distro / --net always win)
+    if (opts.presets.length > 0) {
+        const resolved = resolvePresets(opts.presets);
+        const merged = mergePresetConfigs(resolved, hostEnv);
+        if (!opts.explicitDistro) {
+            opts.distro = merged.recommendedDistro;
+        }
+        if (!opts.explicitNet) {
+            opts.netMode = merged.recommendedNetMode;
+            opts.enableNet = opts.netMode !== "none";
+        }
+        opts.env = { ...merged.forwardedEnv, ...opts.env };
     }
     return opts;
 }
@@ -307,7 +370,7 @@ async function promptCommitDecision(workdir, changes) {
         rl.close();
     }
 }
-async function runServeMode(opts, workdir) {
+async function runServeMode(opts, workdir, presets) {
     let resolveDone;
     const done = new Promise((resolve) => {
         resolveDone = resolve;
@@ -322,6 +385,9 @@ async function runServeMode(opts, workdir) {
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
     try {
+        if (presets.length > 0) {
+            await applyPresetsToSession(session, presets, { env: opts.env });
+        }
         for (const spec of opts.forwards) {
             const fwd = await session.forward(spec.hostPort, spec.guestPort);
             process.stdout.write(`  Forward:  127.0.0.1:${fwd.hostPort} -> guest:${fwd.guestPort}\n`);
@@ -353,7 +419,7 @@ async function runServeMode(opts, workdir) {
         await session.stop();
     }
 }
-async function runMcpMode(opts, workdir) {
+async function runMcpMode(opts, workdir, presets) {
     if (opts.printConfig) {
         const active = await readActiveSession();
         const standaloneArgs = ["mcp", "--standalone"];
@@ -404,6 +470,9 @@ async function runMcpMode(opts, workdir) {
         fs: overlay,
     });
     try {
+        if (presets.length > 0) {
+            await applyPresetsToSession(session, presets, { env: opts.env });
+        }
         await runMcpServer(session);
         return 0;
     }
@@ -426,6 +495,10 @@ export async function runCli(argv, deps = {}) {
     }
     if (opts.showVersion) {
         process.stdout.write(`sshell ${pkg.version}\n`);
+        return 0;
+    }
+    if (opts.mode === "presets") {
+        process.stdout.write(formatPresetsList());
         return 0;
     }
     // Core sshell platform setup (pre-caches offline Linux VM without installing demo apps)
@@ -554,9 +627,11 @@ export async function runCli(argv, deps = {}) {
         process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`);
         return 2;
     }
+    const resolvedPresets = opts.presets.length > 0 ? resolvePresets(opts.presets) : [];
+    const mergedPresets = mergePresetConfigs(resolvedPresets);
     if (opts.mode === "serve") {
         try {
-            return await runServeMode(opts, workdir);
+            return await runServeMode(opts, workdir, resolvedPresets);
         }
         catch (err) {
             process.stderr.write(`sshell: serve error: ${err instanceof Error ? err.message : String(err)}\n`);
@@ -565,7 +640,7 @@ export async function runCli(argv, deps = {}) {
     }
     if (opts.mode === "mcp") {
         try {
-            return await runMcpMode(opts, workdir);
+            return await runMcpMode(opts, workdir, resolvedPresets);
         }
         catch (err) {
             process.stderr.write(`sshell: mcp error: ${err instanceof Error ? err.message : String(err)}\n`);
@@ -575,6 +650,9 @@ export async function runCli(argv, deps = {}) {
     // Standard interactive / command shell mode
     const overlay = workdir ? new OverlayFs(workdir) : undefined;
     const backend = deps.backend ?? new UnkernelBackend();
+    const effectiveCommand = opts.command && opts.command.length > 0
+        ? opts.command
+        : mergedPresets.defaultCommand;
     let exitCode;
     try {
         exitCode = await backend.run({
@@ -582,8 +660,10 @@ export async function runCli(argv, deps = {}) {
             netMode: opts.netMode,
             enableNet: opts.enableNet,
             fs: overlay,
-            command: opts.command,
+            command: effectiveCommand,
             forwards: opts.forwards.length > 0 ? opts.forwards : undefined,
+            presets: resolvedPresets.length > 0 ? resolvedPresets : undefined,
+            env: Object.keys(opts.env).length > 0 ? opts.env : undefined,
         });
     }
     catch (err) {

@@ -1,4 +1,5 @@
 import type { OverlayFs } from "../fs/overlay-fs.js";
+import type { LaunchPreset } from "../presets/index.js";
 import type { ForwardSpec } from "./forward.js";
 export type DistroName = "alpine" | "debian";
 /**
@@ -18,6 +19,10 @@ export interface SandboxOptions {
     fs?: OverlayFs;
     command?: string[];
     forwards?: ForwardSpec[];
+    /** Premade launch presets to auto-install inside the guest before launching the shell/command */
+    presets?: LaunchPreset[];
+    /** Explicit environment variables forwarded into the guest session */
+    env?: Record<string, string>;
 }
 export interface SandboxBackend {
     /** Boot the sandbox, run the shell/command, and return the guest exit code. */

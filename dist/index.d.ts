@@ -11,6 +11,7 @@ export { DEFAULT_MAX_UPPER_BYTES, OverlayFs, type FsChange, type FsChangeKind, t
 export { forwardMcpToLiveSession, handleMcpMessage, MCP_TOOLS, runMcpBridge, runMcpServer, type JsonRpcRequest, type JsonRpcResponse, type McpBridgeOptions, } from "./control/mcp.js";
 export { startControlServer, type ControlServer, type ControlServerOptions, } from "./control/server.js";
 export { clearActiveSession, getSessionFilePath, readActiveSession, writeActiveSession, type ActiveSessionRecord, } from "./control/session-file.js";
+export { applyPresetsToSession, findPreset, formatPresetsList, LAUNCH_PRESETS, mergePresetConfigs, resolvePresets, type LaunchPreset, type MergedPresetConfig, type PresetSetupStep, } from "./presets/index.js";
 export { installDesktopApp, installNotesDesktopApp, resolveSshellLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, type DesktopAppSpec, type NotesInstallOptions, type NotesInstallResult, type PlatformSetupOptions, type PlatformSetupResult, } from "./setup/install.js";
 export { pickHostFolder } from "./utils/dialog.js";
 export { generateAppIconIcns, generateAppIconIco } from "./utils/icons.js";
