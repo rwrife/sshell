@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+import { type ForwardSpec } from "./backend/forward.js";
+import type { DistroName, NetworkMode, SandboxBackend } from "./backend/types.js";
+export type CliMode = "shell" | "app" | "serve" | "mcp" | "setup";
+export type AppAction = "run" | "install" | "uninstall";
+export interface CliOptions {
+    mode: CliMode;
+    appName?: string;
+    appAction: AppAction;
+    distro: DistroName;
+    /** Network isolation mode: "none" (default) | "local" (host loopback only) | "full" (internet) */
+    netMode: NetworkMode;
+    /** Convenience boolean: true when netMode !== "none" */
+    enableNet: boolean;
+    /** Whether to mount a host directory at /work (false when --no-mount is set) */
+    mount: boolean;
+    dryRun: boolean;
+    autoDiscard: boolean;
+    workdir: string;
+    explicitWorkdir: boolean;
+    desktop: boolean;
+    system: boolean;
+    skipDistro: boolean;
+    desktopShortcut: boolean;
+    attach: boolean;
+    standalone: boolean;
+    printConfig: boolean;
+    mcpUrl?: string;
+    mcpToken?: string;
+    port?: number;
+    noOpen: boolean;
+    preferBrowser: boolean;
+    forwards: ForwardSpec[];
+    showHelp: boolean;
+    showVersion: boolean;
+    command?: string[];
+}
+export declare const HELP_TEXT = "Usage:\n  sshell [options] [-- <command...>]\n  sshell setup [options]                   Prepare sshell (pre-cache offline Linux VM)\n  sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API\n  sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)\n\nDemo App (separate installer built on top of sshell):\n  sshell app notes [options]               Run the sandboxed Note Taker demo app\n  sshell app notes install [options]       Install the SShell Notes desktop app icon/launcher\n  sshell app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher\n  sshell notes [install|uninstall]         Shorthand for \"sshell app notes ...\"\n\nOptions:\n  --distro <name>        Guest Linux distro: alpine (default) | debian\n  --mount <path>         Host directory to mount at /work (default: current directory)\n  --workdir <path>       Alias for --mount <path>\n  --no-mount             Do not mount any host directory (full filesystem isolation)\n  --net[=<mode>]         Networking mode: none (default) | local (host 10.0.2.2 only) | full (internet)\n                         Bare \"--net\" is shorthand for \"--net=full\"\n  --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)\n  --port <port>          Host port for \"app notes\" or \"serve\" (notes defaults to 4321)\n  --desktop              Desktop launch mode (uses ~/Documents/SShell Notes if no --mount)\n  --browser              Open in default browser instead of native app window (for PWA install)\n  --no-open              Do not auto-open the native app window for \"app notes\"\n  --system               Install/uninstall macOS .app in /Applications (default ~/Applications)\n  --skip-distro          Skip pre-caching Linux distro image during setup/install\n  --no-desktop-shortcut  Skip Desktop shortcut on Windows during app install\n  --attach               Attach \"mcp\" to a live running sshell app / serve VM\n  --standalone           Force \"mcp\" to boot its own dedicated VM\n  --print-config         Print ready-to-paste MCP client JSON configuration\n  --url <url>            Explicit live server MCP URL for \"mcp --attach\"\n  --token <token>        Explicit Bearer token for \"mcp --attach\"\n  --dry-run              Show diff on exit, never prompt to commit\n  --auto-discard         Exit immediately without prompting; discard all changes\n  -v, --version          Print version\n  -h, --help             Show help\n";
+export declare function parseCliArgs(argv: string[], cwd?: string): CliOptions;
+export declare function runCli(argv: string[], deps?: {
+    backend?: SandboxBackend;
+}): Promise<number>;
