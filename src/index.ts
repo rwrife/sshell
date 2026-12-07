@@ -76,6 +76,18 @@ export {
 } from "./control/session-file.js";
 
 export {
+  applyPresetsToSession,
+  findPreset,
+  formatPresetsList,
+  LAUNCH_PRESETS,
+  mergePresetConfigs,
+  resolvePresets,
+  type LaunchPreset,
+  type MergedPresetConfig,
+  type PresetSetupStep,
+} from "./presets/index.js";
+
+export {
   installDesktopApp,
   installNotesDesktopApp,
   resolveSshellLauncherCommand,

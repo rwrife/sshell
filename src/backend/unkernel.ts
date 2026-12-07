@@ -1,3 +1,4 @@
+import { applyPresetsToSession } from "../presets/index.js";
 import {
   getTerminalSize,
   isInteractiveTty,
@@ -26,13 +27,21 @@ export class UnkernelBackend implements SandboxBackend {
         }
       }
 
+      if (options.presets && options.presets.length > 0) {
+        await applyPresetsToSession(session, options.presets, {
+          env: options.env,
+        });
+      }
+
       const interactive = isInteractiveTty();
       const { cols, rows } = getTerminalSize();
       const hasCommand = Boolean(options.command && options.command.length > 0);
 
       if (hasCommand && !interactive) {
         const [file, ...args] = options.command!;
-        const sub = await session.spawnPipes(file, args);
+        const sub = await session.spawnPipes(file, args, {
+          env: options.env,
+        });
         return await wireSubprocessToHost(sub);
       }
 
@@ -41,6 +50,7 @@ export class UnkernelBackend implements SandboxBackend {
         cols,
         rows,
         term: process.env.TERM || "xterm-256color",
+        env: options.env,
       });
 
       return await wirePtyToHost(pty);

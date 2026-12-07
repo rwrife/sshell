@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#-quickstart-terminal-app">Terminal Quickstart</a> ·
+  <a href="#-premade-launch-presets---preset">Launch Presets</a> ·
   <a href="#-demo-app-sshell-notes">Notes App Demo</a> ·
   <a href="#-connect-ai-agents-local-mcp">Local MCP</a> ·
   <a href="#-building-apps-on-sshell">Build Your Own App</a> ·
@@ -76,6 +77,9 @@ sshell --net=full
 
 # Run a single command and review the diff on exit
 sshell -- sh -c "echo 'hello from Linux' > demo.txt"
+
+# Launch with a premade AI / runtime preset (auto-installs tools inside the VM)
+sshell --preset claude
 ```
 
 When you exit a mounted session with edits, `sshell` shows a summary and prompts before touching your disk:
@@ -88,6 +92,39 @@ Session changes:
 
 Apply changes to /path/to/your/project? [y]es / [d]iff / [N]o:
 ```
+
+---
+
+## 🚀 Premade Launch Presets (`--preset`)
+
+Pass `--preset <name>` to automatically configure the recommended Linux distro, networking, allowlisted API key forwarding, and tool installation inside the ephemeral VM before dropping you into `/work`. Your host disk stays Copy-on-Write protected the entire time.
+
+```sh
+sshell presets                    # list all built-in presets & aliases
+
+sshell --preset claude            # Anthropic Claude Code + git
+sshell --preset codex             # OpenAI Codex CLI (@openai/codex)
+sshell --preset copilot           # GitHub CLI (gh) + GitHub Copilot CLI
+sshell --preset antigravity       # Google Antigravity / Gemini CLI
+sshell --preset opencode          # OpenCode CLI
+sshell --preset powershell        # Microsoft PowerShell 7 (drops straight into pwsh)
+sshell --preset node,python       # combine multiple presets in one VM
+sshell --preset claude --env MY_CUSTOM_VAR=1
+```
+
+| Preset | Aliases | Auto-Installed Utilities | Defaults | Forwarded Host Env |
+| --- | --- | --- | --- | --- |
+| `claude` | `claude-code`, `anthropic` | `claude` (official aarch64), `git`, `curl` | `alpine`, `net=full` | `ANTHROPIC_API_KEY`, `CLAUDE_API_KEY`, `ANTHROPIC_BASE_URL` |
+| `codex` | `openai-codex`, `openai` | `node`, `npm`, `@openai/codex`, `git` | `debian`, `net=full` | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_ORG_ID` |
+| `copilot` | `github-copilot`, `gh-copilot`, `gh` | `gh`, `node`, `@github/copilot`, `git` | `debian`, `net=full` | `GITHUB_TOKEN`, `GH_TOKEN` |
+| `antigravity` | `agy`, `google-antigravity`, `gemini`, `gemini-cli` | `node`, `@google/gemini-cli`, `git` | `debian`, `net=full` | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GOOGLE_CLOUD_PROJECT` |
+| `opencode` | `open-code` | `opencode`, `git`, `curl` | `alpine`, `net=full` | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` |
+| `powershell` | `pwsh`, `ps` | PowerShell 7 (`pwsh` arm64) — launches `pwsh` | `debian`, `net=full` | — |
+| `node` | `nodejs`, `js`, `ts`, `typescript` | `nodejs`, `npm`, `git`, `curl` | `alpine`, `net=full` | `NPM_TOKEN` |
+| `python` | `py`, `python3`, `uv` | `python3`, `pip`, `uv`, `git`, `curl` | `alpine`, `net=full` | — |
+| `dev` | `devtools`, `tools` | `git`, `curl`, `jq`, `ripgrep`, `vim`, `nano`, `python3`, `nodejs` | `alpine`, `net=full` | — |
+
+> Any explicit `--distro`, `--net`, `--mount`, or `--no-mount` flag always overrides a preset's defaults. Only the allowlisted env vars for your selected preset (plus any explicit `--env`) are forwarded into the sandbox.
 
 ---
 
@@ -304,6 +341,9 @@ Because the guest VM defaults to `--net=none`, code inside the guest **cannot** 
 
 #### Other Flags
 
+- `--preset <name>` — Premade launch config with auto-installed tools (repeatable or comma-separated; run `sshell presets` to list)
+- `--list-presets` — Print all available premade launch presets and exit
+- `--env <KEY[=VAL]>` — Pass an env var into the guest (omit `=VAL` to forward from host; repeatable)
 - `--distro alpine|debian` — Guest Linux distro (default: `alpine`)
 - `--forward <host:guest>` — Forward host `127.0.0.1:<host>` to guest `127.0.0.1:<guest>` over `vsock` (works even with `--net=none`; repeatable)
 - `--dry-run` — Print unified diff on exit without prompting to commit
