@@ -50,17 +50,6 @@ exit
 
 > **Note:** Update the CLI commands above to match your current implementation flags (e.g., `diff`, `commit`, or `discard` subcommands).
 
-## Brand Assets
-
-| Asset | File | Usage |
-| :--- | :--- | :--- |
-| **Hero Banner** | `assets/hero.png` | README header & social preview |
-| **App / Repo Logo** | `assets/logo.png` | Avatar, docs icon, and badges |
-
-<p align="center">
-  <img src="assets/logo.png" alt="sshell logo" width="120" />
-</p>
-
 # sshell — Cross-Platform Ephemeral Secure Shell & Sandboxed App Platform
 
 `sshell` launches an isolated Linux kernel over WebAssembly (`unkernel`) in under a second with **no Docker, no hypervisor, no background daemon, and no network access by default**. Every filesystem mutation happens inside an in-memory Copy-on-Write (`OverlayFs`) layer — your host disk is never modified until you inspect the diff and explicitly commit changes.
