@@ -7,6 +7,7 @@ import sea from "node:sea";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
 import { ensureDefaultNotesDir, runNotesAppCli, } from "./apps/notes/index.js";
+import { ensureDefaultExplorerDir, runExplorerAppCli } from "./apps/explorer/index.js";
 import { parseForwardSpec } from "./backend/forward.js";
 import { parseCpuCount, parseMemoryMiB } from "./backend/session.js";
 import { startSessionWithPresets, UnkernelBackend, } from "./backend/unkernel.js";
@@ -18,7 +19,7 @@ import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs } from "./fs/overlay-fs.js";
 import { formatPresetsList, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
 import { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, } from "./presets/layer-cache.js";
-import { installNotesDesktopApp, runPlatformSetup, uninstallNotesDesktopApp, } from "./setup/install.js";
+import { installNotesDesktopApp, installExplorerDesktopApp, runPlatformSetup, uninstallNotesDesktopApp, uninstallExplorerDesktopApp, } from "./setup/install.js";
 export const HELP_TEXT = `Usage:
   sshell [options] [-- <command...>]
   sshell setup [options]                   Optional: pre-cache Linux image for offline use
@@ -32,6 +33,10 @@ Demo App (separate installer built on top of sshell):
   sshell app notes install [options]       Install the SShell Notes desktop app icon/launcher
   sshell app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
   sshell notes [install|uninstall]         Shorthand for "sshell app notes ..."
+  sshell app explorer [options]            Run the sandboxed file explorer demo
+  sshell app explorer install [options]    Install desktop icon/launcher
+  sshell app explorer uninstall [options]  Remove desktop icon/launcher only
+  sshell explorer [install|uninstall]      Shorthand for "sshell app explorer ..."
 
 Missing Linux images are downloaded automatically on first launch.
 
@@ -51,10 +56,10 @@ Options:
   --net[=<mode>]         Networking mode: none (default) | local (host 10.0.2.2 only) | full (internet)
                          Bare "--net" is shorthand for "--net=full"
   --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
-  --port <port>          Host port for "app notes" or "serve" (notes defaults to 4321)
-  --desktop              Desktop launch mode (uses ~/Documents/SShell Notes if no --mount)
+  --port <port>          Host port for apps or "serve" (notes: 4321, explorer: 4322)
+  --desktop              Use ~/Documents/SShell Notes or SShell Explorer if no --mount
   --browser              Open in default browser instead of native app window (for PWA install)
-  --no-open              Do not auto-open the native app window for "app notes"
+  --no-open              Do not auto-open the native demo app window
   --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
   --skip-distro          Skip pre-caching Linux distro image during setup/install
   --no-desktop-shortcut  Skip Desktop shortcut on Windows during app install
@@ -338,9 +343,9 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
                 }
                 continue;
             }
-            if (arg === "notes") {
+            if (arg === "notes" || arg === "explorer") {
                 opts.mode = "app";
-                opts.appName = "notes";
+                opts.appName = arg;
                 const next = argv[i + 1];
                 if (next === "install" || next === "uninstall") {
                     opts.appAction = next;
@@ -614,8 +619,28 @@ export async function runCli(argv, deps = {}) {
     }
     // Separate demo app install / uninstall paths (do not require cwd validation)
     if (opts.mode === "app" && opts.appAction === "install") {
+        if (opts.appName === "explorer") {
+            try {
+                const res = await installExplorerDesktopApp({
+                    distro: opts.distro,
+                    skipDistro: opts.skipDistro,
+                    system: opts.system,
+                    desktopShortcut: opts.desktopShortcut,
+                    workdir: opts.explicitWorkdir ? opts.workdir : undefined,
+                });
+                process.stdout.write("Installed SShell Explorer desktop launcher.\n");
+                for (const p of res.installedPaths)
+                    process.stdout.write(`  Installed: ${p}\n`);
+                process.stdout.write(`  Workdir: ${res.workdir}\n`);
+                return 0;
+            }
+            catch (err) {
+                process.stderr.write(`sshell: app install failed: ${err instanceof Error ? err.message : String(err)}\n`);
+                return 1;
+            }
+        }
         if (opts.appName !== "notes") {
-            process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`);
+            process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`);
             return 2;
         }
         try {
@@ -651,8 +676,21 @@ export async function runCli(argv, deps = {}) {
         }
     }
     if (opts.mode === "app" && opts.appAction === "uninstall") {
+        if (opts.appName === "explorer") {
+            try {
+                const removed = await uninstallExplorerDesktopApp({ system: opts.system });
+                for (const p of removed)
+                    process.stdout.write(`Removed: ${p}\n`);
+                process.stdout.write("Explorer launcher removed (if installed). Your files were left untouched.\n");
+                return 0;
+            }
+            catch (err) {
+                process.stderr.write(`sshell: app uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`);
+                return 1;
+            }
+        }
         if (opts.appName !== "notes") {
-            process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`);
+            process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`);
             return 2;
         }
         try {
@@ -678,7 +716,9 @@ export async function runCli(argv, deps = {}) {
     if (opts.mount) {
         workdir =
             opts.mode === "app" && opts.desktop && !opts.explicitWorkdir
-                ? await ensureDefaultNotesDir()
+                ? opts.appName === "explorer"
+                    ? await ensureDefaultExplorerDir()
+                    : await ensureDefaultNotesDir()
                 : path.resolve(opts.workdir);
         try {
             const stat = await fsp.stat(workdir);
@@ -694,13 +734,13 @@ export async function runCli(argv, deps = {}) {
     }
     // Built-in apps
     if (opts.mode === "app") {
-        if (opts.appName === "notes") {
+        if (opts.appName === "notes" || opts.appName === "explorer") {
             if (!workdir) {
-                process.stderr.write("sshell: app notes requires a mounted directory (do not pass --no-mount)\n");
+                process.stderr.write("sshell: apps require a mounted directory (do not pass --no-mount)\n");
                 return 2;
             }
             try {
-                return await runNotesAppCli({
+                return await (opts.appName === "explorer" ? runExplorerAppCli : runNotesAppCli)({
                     workdir,
                     distro: opts.distro,
                     netMode: opts.netMode,
@@ -716,7 +756,7 @@ export async function runCli(argv, deps = {}) {
                 return 1;
             }
         }
-        process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`);
+        process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`);
         return 2;
     }
     const resolvedPresets = opts.presets.length > 0 ? resolvePresets(opts.presets) : [];

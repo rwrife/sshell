@@ -18,4 +18,6 @@ export { generateAppIconIcns, generateAppIconIco } from "./utils/icons.js";
 export { openNativeAppWindow, } from "./utils/launcher.js";
 export { GUEST_WORK_DIR, guestPathToRelative, normalizeGuestPath, resolveHostPath, stripWorkPrefix, } from "./utils/paths.js";
 export { DEFAULT_NOTES_HOST_PORT, ensureDefaultNotesDir, NOTES_GUEST_PORT, runNotesAppCli, startNotesApp, } from "./apps/notes/index.js";
+export { ensureDefaultExplorerDir, startExplorerApp, runExplorerAppCli, DEFAULT_EXPLORER_HOST_PORT, } from "./apps/explorer/index.js";
+export { installExplorerDesktopApp, uninstallExplorerDesktopApp, } from "./setup/install.js";
 //# sourceMappingURL=index.js.map

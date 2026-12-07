@@ -13,8 +13,9 @@
   <a href="#-getting-started">Getting Started</a> ·
   <a href="#-premade-launch-presets---preset">Launch Presets</a> ·
   <a href="#-demo-app-sshell-notes">Notes App Demo</a> ·
+  <a href="#demo-app-sshell-explorer">Explorer App Demo</a> ·
   <a href="#-connect-ai-agents-local-mcp">Local MCP</a> ·
-  <a href="#-building-apps-on-sshell">Build Your Own App</a> ·
+  <a href="docs/developer-guide.md">Developer Guide</a> ·
   <a href="#-technical-reference--development">Advanced Options &amp; Reference</a>
 </p>
 
@@ -23,7 +24,7 @@
 ### Why `sshell`?
 
 - **Instant & Daemonless**: Boots a real Linux 7.x kernel over WebAssembly (`unkernel`) in `< 1s` on macOS, Windows, and Linux — no Docker, VMs, or root privileges.
-- **Copy-on-Write by Default**: Mounts your working directory through an in-memory `OverlayFs`. Run untrusted scripts, AI agents, or risky commands freely; inspect unified diffs and commit atomically only when ready.
+- **Copy-on-Write by Default**: Mounts your working directory through an in-memory `OverlayFs`. Run untrusted scripts, AI agents, or risky commands freely; inspect unified diffs and save to disk only when ready.
 - **Granular Isolation**: Mount the current folder, a custom folder, or nothing at all (`--no-mount`), and choose between no networking (`--net=none`), host-only loopback (`--net=local`), or full internet (`--net=full`).
 - **Sandboxed Desktop Apps & MCP**: Ship native-feeling desktop apps whose backend runs inside the isolated Linux VM (with a built-in `SShell Notes` demo) and attach external AI agents over local MCP.
 
@@ -163,13 +164,49 @@ Removes only the desktop launcher/icon — `sshell` and your notes folder are un
 
 ---
 
+## Demo App: SShell Explorer
+
+**SShell Explorer** is a separate demo, with its own desktop launcher, window,
+VM session, and default workspace (`~/Documents/SShell Explorer`). It shares the
+Notes app's theme, sidebar, Linux shell, MCP connection, and change-review drawer.
+
+```sh
+sshell app explorer install          # macOS .app, Windows shortcuts, Linux .desktop + icon
+sshell explorer                     # browse the current directory
+sshell explorer --workdir ./files    # browse a chosen folder
+sshell explorer --desktop           # use the default demo workspace
+sshell explorer --browser           # browser / PWA mode
+sshell app explorer uninstall       # remove only the launcher; keep all files
+```
+
+From a checkout, use `npm run setup:explorer` or `npm run explorer`.
+Select files or folders in the sidebar; double-click a folder to enter it and use
+**Up** to return to its parent. Create files/folders, rename entries, or use **Move**
+with a destination path relative to `/work` (the destination folder must exist).
+Deleting a folder includes its contents and requires confirmation.
+
+Supported UTF-8 text files open in a simple editor. PNG, JPEG, GIF, WebP, and BMP
+open in an image viewer. Other formats, binary/non-UTF-8 text, and files over
+5 MiB show an explanatory message instead; symlinks are displayed but not followed.
+All mutations remain in VM memory until **Save to Disk** or **Commit Selected**.
+The **uncommitted** drawer shows diffs and lets you revert individual paths or
+discard everything. **Open Folder** switches the host workspace using the native picker.
+Explorer prefers localhost port 4322 (Notes uses 4321), falling back to an available port.
+The desktop installer uses the same zero-Terminal launcher and native icon
+formats as Notes on macOS, Windows, and Linux. On macOS, Explorer opens in an
+AppKit window with its own SShell Dock icon and native App, Edit, and Window
+menus, even when launched from the CLI. To pin a launcher that works when the
+demo isn't running, drag the installed `SShell Explorer.app` to the Dock.
+
+---
+
 ## 🤖 Connect AI Agents (Local MCP)
 
 External MCP clients (**Claude Desktop, Cursor, Antigravity, Codex**, etc.) can execute commands and read/write files inside either a **live running `SShell Notes` / `sshell serve` VM** or a **standalone ephemeral VM**.
 
 ### Attach to a Live Running Session
 
-Every running `SShell Notes` or `sshell serve` instance serves a Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (`0600`). Add this to your MCP client config (or click **`Agent (MCP)`** in the Notes app):
+Every running `SShell Notes`, `SShell Explorer`, or `sshell serve` instance serves a Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (`0600`). Add this to your MCP client config (or click **`Agent (MCP)`** in either app):
 
 ```json
 {
@@ -204,6 +241,10 @@ Run `sshell mcp --print-config` anytime to print ready-to-paste JSON for your cu
 ## 🧩 Building Apps on `sshell`
 
 Any desktop or agent-assisted app can be built on `sshell` using the exported TypeScript SDK.
+
+For an end-to-end walkthrough, read the **[Developer Guide](docs/developer-guide.md)**:
+automated jobs, offline web hosting, native-feeling notepad and Explorer-style
+apps, review/save workflows, MCP integration, packaging, and troubleshooting.
 
 ### Architecture
 
@@ -279,7 +320,7 @@ const server = await startControlServer({
   registerSession: true,
 });
 
-// 6. Launch a native desktop window (closing it tears down the VM cleanly)
+// 6. Launch a desktop window (also handle signals/Quit; see the Developer Guide)
 openNativeAppWindow(server.launchUrl, {
   title: "My Sandboxed App",
   onWindowClosed: async () => {
@@ -311,7 +352,7 @@ await installDesktopApp({
 
 ### Security Boundary
 
-Because the guest VM defaults to `--net=none`, code inside the guest **cannot** reach `127.0.0.1:<hostPort>` or invoke `/__sshell/commit`. Only the user's host window (via its `HttpOnly; SameSite=Strict` cookie) or an explicitly authorized local client/MCP agent (via the per-session 256-bit Bearer token) can commit CoW changes to the host disk. All commits are pre-validated against `../` path traversal, symlink escapes, and external host-file conflicts before writing atomically.
+With `--net=none`, guest processes cannot directly reach the host control server. Host controls require a per-session token or an `HttpOnly; SameSite=Strict` cookie established by the launch URL. The browser UI is trusted: its same-origin JavaScript can invoke controls, so never render untrusted active content there. Authorized local clients/MCP agents can also commit without an in-app confirmation. Commits validate paths, symlink boundaries, and (unless forced) host-file conflicts; file replacements are atomic, but multi-file commits are not rollback transactions. See the [Developer Guide's trust boundaries](docs/developer-guide.md#understand-the-boundaries) before exposing control capabilities.
 
 > See [`src/apps/notes/`](src/apps/notes/) for the complete reference implementation.
 

@@ -7,9 +7,11 @@ import { parseCliArgs } from "../src/cli.js";
 import {
   installDesktopApp,
   installNotesDesktopApp,
+  installExplorerDesktopApp,
   runPlatformSetup,
   uninstallDesktopApp,
   uninstallNotesDesktopApp,
+  uninstallExplorerDesktopApp,
 } from "../src/setup/install.js";
 import { generateAppIconIcns, generateAppIconIco } from "../src/utils/icons.js";
 
@@ -60,7 +62,6 @@ describe("core sshell setup & separate desktop app installers", () => {
     const first = await SandboxSession.start({
       distro: "alpine",
       netMode: "none",
-      memoryMiB: 256,
     });
     try {
       expect((await first.exec("/bin/echo", ["first launch"])).stdout.trim())
@@ -77,7 +78,6 @@ describe("core sshell setup & separate desktop app installers", () => {
     const second = await SandboxSession.start({
       distro: "alpine",
       netMode: "none",
-      memoryMiB: 256,
     });
     try {
       expect((await second.exec("/bin/echo", ["cached launch"])).stdout.trim())
@@ -255,5 +255,28 @@ describe("core sshell setup & separate desktop app installers", () => {
       installRoot: tmpRoot,
     });
     expect(removed).toEqual([desktopPath, iconPath]);
+  });
+
+  it.each(["darwin", "win32", "linux"] as const)("installs a separate Explorer launcher on %s without touching Notes or user files", async (platform) => {
+    await installNotesDesktopApp({ platform, skipDistro: true, installRoot: tmpRoot });
+    const res = await installExplorerDesktopApp({ platform, skipDistro: true, installRoot: tmpRoot });
+    await fsp.writeFile(path.join(res.workdir, "keep.txt"), "Keep me");
+    const launcherPath = platform === "darwin"
+      ? path.join(tmpRoot, "SShell Explorer.app/Contents/MacOS/sshell-explorer")
+      : platform === "win32"
+        ? path.join(tmpRoot, "sshell/apps/sshell-explorer/launch-sshell-explorer.vbs")
+        : path.join(tmpRoot, "applications/sshell-explorer.desktop");
+    const launcher = await fsp.readFile(launcherPath, "utf8");
+    expect(launcher).toContain("explorer");
+    expect(launcher).toContain("--desktop");
+    const removed = await uninstallExplorerDesktopApp({ platform, installRoot: tmpRoot });
+    expect(removed.length).toBeGreaterThan(0);
+    expect(await fsp.readFile(path.join(res.workdir, "keep.txt"), "utf8")).toBe("Keep me");
+    const notesPath = platform === "darwin"
+      ? path.join(tmpRoot, "SShell Notes.app")
+      : platform === "win32"
+        ? path.join(tmpRoot, "sshell/apps/sshell-notes")
+        : path.join(tmpRoot, "applications/sshell-notes.desktop");
+    expect(await fsp.stat(notesPath)).toBeTruthy();
   });
 });
