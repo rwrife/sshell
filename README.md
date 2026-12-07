@@ -14,7 +14,7 @@
   <a href="#-premade-launch-presets---preset">Launch Presets</a> ·
   <a href="#-demo-app-sshell-notes">Notes App Demo</a> ·
   <a href="#-connect-ai-agents-local-mcp">Local MCP</a> ·
-  <a href="#-building-apps-on-sshell">Build Your Own App</a> ·
+  <a href="docs/developer-guide.md">Developer Guide</a> ·
   <a href="#-technical-reference--development">Advanced Options &amp; Reference</a>
 </p>
 
@@ -23,7 +23,7 @@
 ### Why `sshell`?
 
 - **Instant & Daemonless**: Boots a real Linux 7.x kernel over WebAssembly (`unkernel`) in `< 1s` on macOS, Windows, and Linux — no Docker, VMs, or root privileges.
-- **Copy-on-Write by Default**: Mounts your working directory through an in-memory `OverlayFs`. Run untrusted scripts, AI agents, or risky commands freely; inspect unified diffs and commit atomically only when ready.
+- **Copy-on-Write by Default**: Mounts your working directory through an in-memory `OverlayFs`. Run untrusted scripts, AI agents, or risky commands freely; inspect unified diffs and save to disk only when ready.
 - **Granular Isolation**: Mount the current folder, a custom folder, or nothing at all (`--no-mount`), and choose between no networking (`--net=none`), host-only loopback (`--net=local`), or full internet (`--net=full`).
 - **Sandboxed Desktop Apps & MCP**: Ship native-feeling desktop apps whose backend runs inside the isolated Linux VM (with a built-in `SShell Notes` demo) and attach external AI agents over local MCP.
 
@@ -205,6 +205,10 @@ Run `sshell mcp --print-config` anytime to print ready-to-paste JSON for your cu
 
 Any desktop or agent-assisted app can be built on `sshell` using the exported TypeScript SDK.
 
+For an end-to-end walkthrough, read the **[Developer Guide](docs/developer-guide.md)**:
+automated jobs, offline web hosting, native-feeling notepad and Explorer-style
+apps, review/save workflows, MCP integration, packaging, and troubleshooting.
+
 ### Architecture
 
 ```text
@@ -279,7 +283,7 @@ const server = await startControlServer({
   registerSession: true,
 });
 
-// 6. Launch a native desktop window (closing it tears down the VM cleanly)
+// 6. Launch a desktop window (also handle signals/Quit; see the Developer Guide)
 openNativeAppWindow(server.launchUrl, {
   title: "My Sandboxed App",
   onWindowClosed: async () => {
@@ -311,7 +315,7 @@ await installDesktopApp({
 
 ### Security Boundary
 
-Because the guest VM defaults to `--net=none`, code inside the guest **cannot** reach `127.0.0.1:<hostPort>` or invoke `/__sshell/commit`. Only the user's host window (via its `HttpOnly; SameSite=Strict` cookie) or an explicitly authorized local client/MCP agent (via the per-session 256-bit Bearer token) can commit CoW changes to the host disk. All commits are pre-validated against `../` path traversal, symlink escapes, and external host-file conflicts before writing atomically.
+With `--net=none`, guest processes cannot directly reach the host control server. Host controls require a per-session token or an `HttpOnly; SameSite=Strict` cookie established by the launch URL. The browser UI is trusted: its same-origin JavaScript can invoke controls, so never render untrusted active content there. Authorized local clients/MCP agents can also commit without an in-app confirmation. Commits validate paths, symlink boundaries, and (unless forced) host-file conflicts; file replacements are atomic, but multi-file commits are not rollback transactions. See the [Developer Guide's trust boundaries](docs/developer-guide.md#understand-the-boundaries) before exposing control capabilities.
 
 > See [`src/apps/notes/`](src/apps/notes/) for the complete reference implementation.
 
