@@ -13,6 +13,7 @@
   <a href="#-getting-started">Getting Started</a> ·
   <a href="#-premade-launch-presets---preset">Launch Presets</a> ·
   <a href="#-demo-app-sshell-notes">Notes App Demo</a> ·
+  <a href="#demo-app-sshell-explorer">Explorer App Demo</a> ·
   <a href="#-connect-ai-agents-local-mcp">Local MCP</a> ·
   <a href="docs/developer-guide.md">Developer Guide</a> ·
   <a href="#-technical-reference--development">Advanced Options &amp; Reference</a>
@@ -169,13 +170,49 @@ Removes only the desktop launcher/icon — `sshell` and your notes folder are un
 
 ---
 
+## Demo App: SShell Explorer
+
+**SShell Explorer** is a separate demo, with its own desktop launcher, window,
+VM session, and default workspace (`~/Documents/SShell Explorer`). It shares the
+Notes app's theme, sidebar, Linux shell, MCP connection, and change-review drawer.
+
+```sh
+sshell app explorer install          # macOS .app, Windows shortcuts, Linux .desktop + icon
+sshell explorer                     # browse the current directory
+sshell explorer --workdir ./files    # browse a chosen folder
+sshell explorer --desktop           # use the default demo workspace
+sshell explorer --browser           # browser / PWA mode
+sshell app explorer uninstall       # remove only the launcher; keep all files
+```
+
+From a checkout, use `npm run setup:explorer` or `npm run explorer`.
+Select files or folders in the sidebar; double-click a folder to enter it and use
+**Up** to return to its parent. Create files/folders, rename entries, or use **Move**
+with a destination path relative to `/work` (the destination folder must exist).
+Deleting a folder includes its contents and requires confirmation.
+
+Supported UTF-8 text files open in a simple editor. PNG, JPEG, GIF, WebP, and BMP
+open in an image viewer. Other formats, binary/non-UTF-8 text, and files over
+5 MiB show an explanatory message instead; symlinks are displayed but not followed.
+All mutations remain in VM memory until **Save to Disk** or **Commit Selected**.
+The **uncommitted** drawer shows diffs and lets you revert individual paths or
+discard everything. **Open Folder** switches the host workspace using the native picker.
+Explorer prefers localhost port 4322 (Notes uses 4321), falling back to an available port.
+The desktop installer uses the same zero-Terminal launcher and native icon
+formats as Notes on macOS, Windows, and Linux. On macOS, Explorer opens in an
+AppKit window with its own SShell Dock icon and native App, Edit, and Window
+menus, even when launched from the CLI. To pin a launcher that works when the
+demo isn't running, drag the installed `SShell Explorer.app` to the Dock.
+
+---
+
 ## 🤖 Connect AI Agents (Local MCP)
 
 External MCP clients (**Claude Desktop, Cursor, Antigravity, Codex**, etc.) can execute commands and read/write files inside either a **live running `SShell Notes` / `sshell serve` VM** or a **standalone ephemeral VM**.
 
 ### Attach to a Live Running Session
 
-Every running `SShell Notes` or `sshell serve` instance serves a Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (`0600`). Add this to your MCP client config (or click **`Agent (MCP)`** in the Notes app):
+Every running `SShell Notes`, `SShell Explorer`, or `sshell serve` instance serves a Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (`0600`). Add this to your MCP client config (or click **`Agent (MCP)`** in either app):
 
 ```json
 {

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { fetchDistro } from "unkernel";
 import pkg from "../../package.json" with { type: "json" };
 import { ensureDefaultNotesDir } from "../apps/notes/index.js";
+import { ensureDefaultExplorerDir } from "../apps/explorer/index.js";
 import { generateAppIconPng } from "../apps/notes/pwa.js";
 import { generateAppIconIcns, generateAppIconIco } from "../utils/icons.js";
 function isSeaRuntime() {
@@ -337,6 +338,41 @@ export async function uninstallNotesDesktopApp(options = {}) {
         system: options.system,
         platform: options.platform,
         installRoot: options.installRoot,
+    });
+}
+export async function installExplorerDesktopApp(options = {}) {
+    const platform = options.platform ?? process.platform;
+    const distroCached = options.skipDistro ? undefined : await fetchDistro(options.distro ?? "alpine");
+    const workdir = options.workdir
+        ? path.resolve(options.workdir)
+        : options.installRoot
+            ? path.join(options.installRoot, "SShell Explorer")
+            : await ensureDefaultExplorerDir();
+    if (options.installRoot)
+        await fsp.mkdir(workdir, { recursive: true });
+    const subArgs = ["app", "explorer", "--desktop", "--distro", options.distro ?? "alpine"];
+    if (options.workdir)
+        subArgs.push("--workdir", workdir);
+    const command = resolveSshellLauncherCommand(subArgs);
+    const installedPaths = await installDesktopApp({
+        id: "sshell-explorer",
+        name: "SShell Explorer",
+        bundleId: "dev.sshell.explorer",
+        description: "Sandboxed file explorer, text editor and image viewer",
+        version: pkg.version,
+        ...command,
+        system: options.system,
+        desktopShortcut: options.desktopShortcut,
+        platform,
+        installRoot: options.installRoot,
+    });
+    return { platform, installedPaths, workdir, distroCached };
+}
+export async function uninstallExplorerDesktopApp(options = {}) {
+    return uninstallDesktopApp({
+        id: "sshell-explorer",
+        name: "SShell Explorer",
+        ...options,
     });
 }
 //# sourceMappingURL=install.js.map
