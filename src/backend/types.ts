@@ -26,6 +26,12 @@ export interface SandboxOptions {
   presets?: LaunchPreset[];
   /** Explicit environment variables forwarded into the guest session */
   env?: Record<string, string>;
+  /** Enable Docker-style distro-aware preset layer caching (defaults to true). */
+  useCache?: boolean;
+  /** Force rebuilding cached preset layers from scratch. */
+  rebuildCache?: boolean;
+  /** Override the host directory where cached preset layers are stored. */
+  cacheDir?: string;
 }
 
 export interface SandboxBackend {

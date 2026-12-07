@@ -20,7 +20,11 @@ export type {
   SandboxBackend,
   SandboxOptions,
 } from "./backend/types.js";
-export { UnkernelBackend } from "./backend/unkernel.js";
+export {
+  startSessionWithPresets,
+  UnkernelBackend,
+  type StartWithPresetsOptions,
+} from "./backend/unkernel.js";
 
 export {
   atomicWriteFile,
@@ -86,6 +90,21 @@ export {
   type MergedPresetConfig,
   type PresetSetupStep,
 } from "./presets/index.js";
+export {
+  clearLayerCache,
+  defaultLayerCacheDir,
+  formatBytes,
+  formatLayerCacheList,
+  listCachedLayers,
+  planPresetLayers,
+  resolveOrBuildPresetLayer,
+  type CachedLayerInfo,
+  type LayerMetadata,
+  type PlanLayersOptions,
+  type PlannedLayer,
+  type ResolvedPresetLayer,
+  type ResolvePresetLayerOptions,
+} from "./presets/layer-cache.js";
 
 export {
   installDesktopApp,
