@@ -26,18 +26,17 @@
   },
   "scripts": {
     "dev": "tsx src/cli.ts",
-    "build": "tsc",
-    "prepare": "npm run build",
+    "compile": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "setup": "npm run build && node dist/cli.js setup",
-    "setup:notes": "npm run build && node dist/cli.js app notes install",
+    "setup": "npm run compile && node dist/cli.js setup",
+    "setup:notes": "npm run compile && node dist/cli.js app notes install",
     "uninstall:notes": "node dist/cli.js app notes uninstall",
-    "notes": "npm run build && node dist/cli.js notes",
+    "notes": "npm run compile && node dist/cli.js notes",
     "bundle": "node scripts/bundle.mjs",
     "sea:blob": "npm run bundle && node --experimental-sea-config sea-config.json",
-    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+    "prepublishOnly": "npm run typecheck && npm run compile && npm test"
   },
   "dependencies": {
     "unkernel": "^0.3.0-261202-b033dc7"

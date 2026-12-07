@@ -1,5 +1,6 @@
 node_modules/
-dist/
+dist/bundle.cjs
+dist/sea-prep.blob
 coverage/
 *.log
 .DS_Store

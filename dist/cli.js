@@ -1,0 +1,753 @@
+#!/usr/bin/env node
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import path from "node:path";
+import readline from "node:readline/promises";
+import sea from "node:sea";
+import { fileURLToPath } from "node:url";
+import pkg from "../package.json" with { type: "json" };
+import { ensureDefaultNotesDir, runNotesAppCli, } from "./apps/notes/index.js";
+import { parseForwardSpec } from "./backend/forward.js";
+import { SandboxSession } from "./backend/session.js";
+import { UnkernelBackend } from "./backend/unkernel.js";
+import { runMcpBridge, runMcpServer } from "./control/mcp.js";
+import { startControlServer } from "./control/server.js";
+import { readActiveSession } from "./control/session-file.js";
+import { commitChanges, commitOverlay, ConflictError, SecurityError, } from "./fs/commit.js";
+import { formatChangesDiff, formatSummary } from "./fs/diff.js";
+import { OverlayFs } from "./fs/overlay-fs.js";
+import { applyPresetsToSession, formatPresetsList, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
+import { installNotesDesktopApp, runPlatformSetup, uninstallNotesDesktopApp, } from "./setup/install.js";
+export const HELP_TEXT = `Usage:
+  sshell [options] [-- <command...>]
+  sshell setup [options]                   Prepare sshell (pre-cache offline Linux VM)
+  sshell presets                           List all premade launch presets (--preset)
+  sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
+  sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
+
+Demo App (separate installer built on top of sshell):
+  sshell app notes [options]               Run the sandboxed Note Taker demo app
+  sshell app notes install [options]       Install the SShell Notes desktop app icon/launcher
+  sshell app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
+  sshell notes [install|uninstall]         Shorthand for "sshell app notes ..."
+
+Options:
+  --preset <name>        Premade launch config with auto-installed tools (repeatable/comma-separated):
+                         claude | codex | copilot | antigravity | opencode | powershell | node | python | dev
+  --list-presets         Print all available premade launch presets and exit
+  --env <KEY[=VAL]>      Pass an env var into the guest (omit =VAL to forward from host; repeatable)
+  --distro <name>        Guest Linux distro: alpine (default) | debian
+  --mount <path>         Host directory to mount at /work (default: current directory)
+  --workdir <path>       Alias for --mount <path>
+  --no-mount             Do not mount any host directory (full filesystem isolation)
+  --net[=<mode>]         Networking mode: none (default) | local (host 10.0.2.2 only) | full (internet)
+                         Bare "--net" is shorthand for "--net=full"
+  --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
+  --port <port>          Host port for "app notes" or "serve" (notes defaults to 4321)
+  --desktop              Desktop launch mode (uses ~/Documents/SShell Notes if no --mount)
+  --browser              Open in default browser instead of native app window (for PWA install)
+  --no-open              Do not auto-open the native app window for "app notes"
+  --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
+  --skip-distro          Skip pre-caching Linux distro image during setup/install
+  --no-desktop-shortcut  Skip Desktop shortcut on Windows during app install
+  --attach               Attach "mcp" to a live running sshell app / serve VM
+  --standalone           Force "mcp" to boot its own dedicated VM
+  --print-config         Print ready-to-paste MCP client JSON configuration
+  --url <url>            Explicit live server MCP URL for "mcp --attach"
+  --token <token>        Explicit Bearer token for "mcp --attach"
+  --dry-run              Show diff on exit, never prompt to commit
+  --auto-discard         Exit immediately without prompting; discard all changes
+  -v, --version          Print version
+  -h, --help             Show help
+`;
+function parseNetMode(val) {
+    if (val === "none" || val === "local" || val === "full") {
+        return val;
+    }
+    throw new Error(`Invalid --net value ${JSON.stringify(val)}. Expected "none", "local", or "full".`);
+}
+export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
+    const opts = {
+        mode: "shell",
+        appAction: "run",
+        distro: "alpine",
+        explicitDistro: false,
+        netMode: "none",
+        explicitNet: false,
+        enableNet: false,
+        mount: true,
+        presets: [],
+        env: {},
+        dryRun: false,
+        autoDiscard: false,
+        workdir: cwd,
+        explicitWorkdir: false,
+        desktop: false,
+        system: false,
+        skipDistro: false,
+        desktopShortcut: true,
+        attach: false,
+        standalone: false,
+        printConfig: false,
+        noOpen: false,
+        preferBrowser: false,
+        forwards: [],
+        showHelp: false,
+        showVersion: false,
+    };
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i];
+        if (arg === "--") {
+            const rest = argv.slice(i + 1);
+            if (rest.length > 0) {
+                opts.command = rest;
+            }
+            break;
+        }
+        if (arg === "-h" || arg === "--help") {
+            opts.showHelp = true;
+            continue;
+        }
+        if (arg === "-v" || arg === "--version") {
+            opts.showVersion = true;
+            continue;
+        }
+        if (arg === "--net") {
+            const next = argv[i + 1];
+            if (next === "none" || next === "local" || next === "full") {
+                opts.netMode = next;
+                i++;
+            }
+            else {
+                opts.netMode = "full";
+            }
+            opts.explicitNet = true;
+            opts.enableNet = opts.netMode !== "none";
+            continue;
+        }
+        if (arg.startsWith("--net=")) {
+            opts.netMode = parseNetMode(arg.slice("--net=".length));
+            opts.explicitNet = true;
+            opts.enableNet = opts.netMode !== "none";
+            continue;
+        }
+        if (arg === "--no-net") {
+            opts.netMode = "none";
+            opts.explicitNet = true;
+            opts.enableNet = false;
+            continue;
+        }
+        if (arg === "--list-presets") {
+            opts.mode = "presets";
+            continue;
+        }
+        if (arg === "--preset" || arg.startsWith("--preset=")) {
+            const val = arg === "--preset" ? argv[++i] : arg.slice("--preset=".length);
+            if (!val) {
+                throw new Error("Missing preset name for --preset.");
+            }
+            opts.presets.push(val);
+            continue;
+        }
+        if (arg === "--env" || arg.startsWith("--env=") || arg === "-e") {
+            const val = arg === "--env" || arg === "-e" ? argv[++i] : arg.slice("--env=".length);
+            if (!val) {
+                throw new Error("Missing KEY or KEY=VAL argument for --env.");
+            }
+            const eq = val.indexOf("=");
+            if (eq === -1) {
+                const hostVal = hostEnv[val];
+                if (hostVal !== undefined) {
+                    opts.env[val] = hostVal;
+                }
+            }
+            else {
+                const key = val.slice(0, eq);
+                if (!key)
+                    throw new Error(`Invalid --env specification: ${val}`);
+                opts.env[key] = val.slice(eq + 1);
+            }
+            continue;
+        }
+        if (arg === "--no-mount") {
+            opts.mount = false;
+            continue;
+        }
+        if (arg === "--dry-run") {
+            opts.dryRun = true;
+            continue;
+        }
+        if (arg === "--auto-discard") {
+            opts.autoDiscard = true;
+            continue;
+        }
+        if (arg === "--no-open") {
+            opts.noOpen = true;
+            continue;
+        }
+        if (arg === "--browser") {
+            opts.preferBrowser = true;
+            continue;
+        }
+        if (arg === "--desktop") {
+            opts.desktop = true;
+            continue;
+        }
+        if (arg === "--system") {
+            opts.system = true;
+            continue;
+        }
+        if (arg === "--skip-distro") {
+            opts.skipDistro = true;
+            continue;
+        }
+        if (arg === "--no-desktop-shortcut") {
+            opts.desktopShortcut = false;
+            continue;
+        }
+        if (arg === "--attach") {
+            opts.attach = true;
+            continue;
+        }
+        if (arg === "--standalone") {
+            opts.standalone = true;
+            continue;
+        }
+        if (arg === "--print-config") {
+            opts.printConfig = true;
+            continue;
+        }
+        if (arg === "--url" || arg.startsWith("--url=")) {
+            const val = arg === "--url" ? argv[++i] : arg.slice("--url=".length);
+            if (!val)
+                throw new Error("Missing URL argument for --url.");
+            opts.mcpUrl = val;
+            continue;
+        }
+        if (arg === "--token" || arg.startsWith("--token=")) {
+            const val = arg === "--token" ? argv[++i] : arg.slice("--token=".length);
+            if (!val)
+                throw new Error("Missing token argument for --token.");
+            opts.mcpToken = val;
+            continue;
+        }
+        if (arg === "--distro" || arg.startsWith("--distro=")) {
+            const val = arg === "--distro" ? argv[++i] : arg.slice("--distro=".length);
+            if (val !== "alpine" && val !== "debian") {
+                throw new Error(`Invalid --distro value ${JSON.stringify(val ?? "")}. Expected "alpine" or "debian".`);
+            }
+            opts.distro = val;
+            opts.explicitDistro = true;
+            continue;
+        }
+        if (arg === "--workdir" ||
+            arg.startsWith("--workdir=") ||
+            arg === "--mount" ||
+            arg.startsWith("--mount=")) {
+            const flag = arg.startsWith("--mount") ? "--mount" : "--workdir";
+            const val = arg === flag ? argv[++i] : arg.slice(flag.length + 1);
+            if (!val) {
+                throw new Error(`Missing path argument for ${flag}.`);
+            }
+            opts.workdir = path.resolve(cwd, val);
+            opts.explicitWorkdir = true;
+            continue;
+        }
+        if (arg === "--port" || arg.startsWith("--port=")) {
+            const val = arg === "--port" ? argv[++i] : arg.slice("--port=".length);
+            const port = Number(val);
+            if (!Number.isInteger(port) || port < 0 || port > 65535) {
+                throw new Error(`Invalid --port value: ${JSON.stringify(val ?? "")}`);
+            }
+            opts.port = port;
+            continue;
+        }
+        if (arg === "--forward" || arg.startsWith("--forward=")) {
+            const val = arg === "--forward" ? argv[++i] : arg.slice("--forward=".length);
+            if (!val) {
+                throw new Error("Missing HOST:GUEST argument for --forward.");
+            }
+            opts.forwards.push(parseForwardSpec(val));
+            continue;
+        }
+        if (arg.startsWith("-")) {
+            throw new Error(`Unknown option: ${arg}`);
+        }
+        // Subcommand dispatch (only when still in default shell mode)
+        if (opts.mode === "shell") {
+            if (arg === "app") {
+                const appName = argv[++i];
+                if (!appName || appName.startsWith("-")) {
+                    throw new Error('Missing app name. Try: "sshell app notes"');
+                }
+                opts.mode = "app";
+                opts.appName = appName;
+                const next = argv[i + 1];
+                if (next === "install" || next === "uninstall") {
+                    opts.appAction = next;
+                    i++;
+                }
+                continue;
+            }
+            if (arg === "notes") {
+                opts.mode = "app";
+                opts.appName = "notes";
+                const next = argv[i + 1];
+                if (next === "install" || next === "uninstall") {
+                    opts.appAction = next;
+                    i++;
+                }
+                continue;
+            }
+            if (arg === "serve") {
+                opts.mode = "serve";
+                continue;
+            }
+            if (arg === "mcp") {
+                opts.mode = "mcp";
+                continue;
+            }
+            if (arg === "setup") {
+                opts.mode = "setup";
+                continue;
+            }
+            if (arg === "presets") {
+                opts.mode = "presets";
+                continue;
+            }
+        }
+        // Bare positional tokens treated as guest command to run
+        opts.command = argv.slice(i);
+        break;
+    }
+    if (!opts.mount && opts.explicitWorkdir) {
+        throw new Error("Cannot combine --no-mount with --mount or --workdir.");
+    }
+    // Validate and apply preset defaults (explicit --distro / --net always win)
+    if (opts.presets.length > 0) {
+        const resolved = resolvePresets(opts.presets);
+        const merged = mergePresetConfigs(resolved, hostEnv);
+        if (!opts.explicitDistro) {
+            opts.distro = merged.recommendedDistro;
+        }
+        if (!opts.explicitNet) {
+            opts.netMode = merged.recommendedNetMode;
+            opts.enableNet = opts.netMode !== "none";
+        }
+        opts.env = { ...merged.forwardedEnv, ...opts.env };
+    }
+    return opts;
+}
+async function promptCommitDecision(workdir, changes) {
+    if (!process.stdin.isTTY) {
+        process.stderr.write("Non-interactive stdin; discarding changes.\n");
+        return false;
+    }
+    const rl = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout,
+    });
+    try {
+        while (true) {
+            const answer = (await rl.question(`\nApply changes to ${workdir}? [y]es / [d]iff / [N]o: `))
+                .trim()
+                .toLowerCase();
+            if (answer === "y" || answer === "yes") {
+                return true;
+            }
+            if (answer === "" || answer === "n" || answer === "no") {
+                return false;
+            }
+            if (answer === "d" || answer === "diff") {
+                const diffText = formatChangesDiff(changes);
+                process.stdout.write(`\n${diffText}\n`);
+                continue;
+            }
+            process.stdout.write("Please answer [y]es, [d]iff, or [N]o.\n");
+        }
+    }
+    finally {
+        rl.close();
+    }
+}
+async function runServeMode(opts, workdir, presets) {
+    let resolveDone;
+    const done = new Promise((resolve) => {
+        resolveDone = resolve;
+    });
+    const overlay = workdir ? new OverlayFs(workdir) : undefined;
+    const session = await SandboxSession.start({
+        distro: opts.distro,
+        netMode: opts.netMode,
+        fs: overlay,
+    });
+    const onSignal = () => resolveDone();
+    process.on("SIGINT", onSignal);
+    process.on("SIGTERM", onSignal);
+    try {
+        if (presets.length > 0) {
+            await applyPresetsToSession(session, presets, { env: opts.env });
+        }
+        for (const spec of opts.forwards) {
+            const fwd = await session.forward(spec.hostPort, spec.guestPort);
+            process.stdout.write(`  Forward:  127.0.0.1:${fwd.hostPort} -> guest:${fwd.guestPort}\n`);
+        }
+        const server = await startControlServer({
+            session,
+            port: opts.port ?? 0,
+            appName: "serve",
+            registerSession: true,
+            onShutdownRequested: () => resolveDone(),
+        });
+        process.stdout.write(`sshell control server running (${opts.distro}, net=${opts.netMode})\n` +
+            `  API URL:  ${server.url}/__sshell/status\n` +
+            `  MCP URL:  ${server.mcpUrl} (or run "sshell mcp --attach")\n` +
+            `  Token:    ${server.token}\n` +
+            `  Mount:    ${workdir ?? "(none — full filesystem isolation)"}\n` +
+            `  Press Ctrl+C to stop.\n`);
+        try {
+            await done;
+        }
+        finally {
+            await server.close();
+        }
+        return 0;
+    }
+    finally {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+        await session.stop();
+    }
+}
+async function runMcpMode(opts, workdir, presets) {
+    if (opts.printConfig) {
+        const active = await readActiveSession();
+        const standaloneArgs = ["mcp", "--standalone"];
+        if (workdir)
+            standaloneArgs.push("--mount", workdir);
+        else
+            standaloneArgs.push("--no-mount");
+        const config = {
+            mcpServers: {
+                sshell: opts.standalone
+                    ? { command: "sshell", args: standaloneArgs }
+                    : { command: "sshell", args: ["mcp", "--attach"] },
+            },
+            ...(active
+                ? {
+                    liveHttpEndpoint: {
+                        url: active.mcpUrl,
+                        headers: { Authorization: `Bearer ${active.token}` },
+                    },
+                }
+                : {}),
+        };
+        process.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
+        return 0;
+    }
+    // Explicit --attach or --url: bridge stdio JSON-RPC directly to the live session
+    if (opts.attach || opts.mcpUrl) {
+        process.stderr.write(opts.mcpUrl
+            ? `sshell mcp: bridging stdio to ${opts.mcpUrl}\n`
+            : "sshell mcp: attaching stdio bridge to live sshell session (~/.sshell/session.json)\n");
+        await runMcpBridge({ mcpUrl: opts.mcpUrl, token: opts.mcpToken });
+        return 0;
+    }
+    // Auto-attach when no explicit --workdir/--no-mount/--standalone was requested
+    // and a live SShell Notes / serve session is already running.
+    if (!opts.standalone && !opts.explicitWorkdir && opts.mount) {
+        const active = await readActiveSession();
+        if (active) {
+            process.stderr.write(`sshell mcp: attached to live ${active.app} session at ${active.mcpUrl} (${active.workdir})\n`);
+            await runMcpBridge({ mcpUrl: active.mcpUrl, token: active.token });
+            return 0;
+        }
+    }
+    const overlay = workdir ? new OverlayFs(workdir) : undefined;
+    const session = await SandboxSession.start({
+        distro: opts.distro,
+        netMode: opts.netMode,
+        fs: overlay,
+    });
+    try {
+        if (presets.length > 0) {
+            await applyPresetsToSession(session, presets, { env: opts.env });
+        }
+        await runMcpServer(session);
+        return 0;
+    }
+    finally {
+        await session.stop();
+    }
+}
+export async function runCli(argv, deps = {}) {
+    let opts;
+    try {
+        opts = parseCliArgs(argv);
+    }
+    catch (err) {
+        process.stderr.write(`sshell: ${err instanceof Error ? err.message : String(err)}\nRun "sshell --help" for usage.\n`);
+        return 2;
+    }
+    if (opts.showHelp) {
+        process.stdout.write(HELP_TEXT);
+        return 0;
+    }
+    if (opts.showVersion) {
+        process.stdout.write(`sshell ${pkg.version}\n`);
+        return 0;
+    }
+    if (opts.mode === "presets") {
+        process.stdout.write(formatPresetsList());
+        return 0;
+    }
+    // Core sshell platform setup (pre-caches offline Linux VM without installing demo apps)
+    if (opts.mode === "setup") {
+        try {
+            process.stdout.write("Setting up sshell secure shell runtime...\n");
+            const res = await runPlatformSetup({
+                distro: opts.distro,
+                skipDistro: opts.skipDistro,
+            });
+            process.stdout.write(`  Node.js:    ${res.nodeVersion}\n`);
+            if (res.distroCached) {
+                process.stdout.write(`  Linux VM:   Cached ${res.distro} image (${res.distroCached})\n`);
+            }
+            process.stdout.write("\nReady! Run `sshell` to launch an ephemeral Linux shell.\n" +
+                "To try the demo desktop app built on sshell, run: `sshell app notes install`\n");
+            return 0;
+        }
+        catch (err) {
+            process.stderr.write(`sshell: setup failed: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
+    }
+    // Separate demo app install / uninstall paths (do not require cwd validation)
+    if (opts.mode === "app" && opts.appAction === "install") {
+        if (opts.appName !== "notes") {
+            process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`);
+            return 2;
+        }
+        try {
+            process.stdout.write("Installing SShell Notes (demo desktop app built on sshell)...\n");
+            const res = await installNotesDesktopApp({
+                distro: opts.distro,
+                skipDistro: opts.skipDistro,
+                system: opts.system,
+                desktopShortcut: opts.desktopShortcut,
+                workdir: opts.explicitWorkdir ? opts.workdir : undefined,
+            });
+            if (res.distroCached) {
+                process.stdout.write(`  Linux VM:   Cached ${opts.distro} image (${res.distroCached})\n`);
+            }
+            process.stdout.write(`  Notes dir:  ${res.notesDir}\n`);
+            for (const p of res.installedPaths) {
+                process.stdout.write(`  Installed:  ${p}\n`);
+            }
+            if (res.platform === "darwin") {
+                process.stdout.write("\nDone! Open SShell Notes from ~/Applications (or Spotlight), or drag it to your Dock.\n");
+            }
+            else if (res.platform === "win32") {
+                process.stdout.write("\nDone! Launch SShell Notes from the Start Menu or your Desktop shortcut.\n");
+            }
+            else {
+                process.stdout.write("\nDone! Launch SShell Notes from your desktop application menu.\n");
+            }
+            return 0;
+        }
+        catch (err) {
+            process.stderr.write(`sshell: app install failed: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
+    }
+    if (opts.mode === "app" && opts.appAction === "uninstall") {
+        if (opts.appName !== "notes") {
+            process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`);
+            return 2;
+        }
+        try {
+            const removed = await uninstallNotesDesktopApp({ system: opts.system });
+            if (removed.length === 0) {
+                process.stdout.write("No installed SShell Notes desktop launcher found.\n");
+            }
+            else {
+                for (const p of removed) {
+                    process.stdout.write(`Removed: ${p}\n`);
+                }
+                process.stdout.write("Your notes folder was left untouched.\n");
+            }
+            return 0;
+        }
+        catch (err) {
+            process.stderr.write(`sshell: app uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
+    }
+    // Resolve optional mounted host directory (undefined when --no-mount is set)
+    let workdir;
+    if (opts.mount) {
+        workdir =
+            opts.mode === "app" && opts.desktop && !opts.explicitWorkdir
+                ? await ensureDefaultNotesDir()
+                : path.resolve(opts.workdir);
+        try {
+            const stat = await fsp.stat(workdir);
+            if (!stat.isDirectory()) {
+                process.stderr.write(`sshell: mount path is not a directory: ${workdir}\n`);
+                return 1;
+            }
+        }
+        catch (err) {
+            process.stderr.write(`sshell: cannot access mount path ${workdir}: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
+    }
+    // Built-in apps
+    if (opts.mode === "app") {
+        if (opts.appName === "notes") {
+            if (!workdir) {
+                process.stderr.write("sshell: app notes requires a mounted directory (do not pass --no-mount)\n");
+                return 2;
+            }
+            try {
+                return await runNotesAppCli({
+                    workdir,
+                    distro: opts.distro,
+                    netMode: opts.netMode,
+                    port: opts.port,
+                    noOpen: opts.noOpen,
+                    preferBrowser: opts.preferBrowser,
+                });
+            }
+            catch (err) {
+                process.stderr.write(`sshell: app error: ${err instanceof Error ? err.message : String(err)}\n`);
+                return 1;
+            }
+        }
+        process.stderr.write(`sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`);
+        return 2;
+    }
+    const resolvedPresets = opts.presets.length > 0 ? resolvePresets(opts.presets) : [];
+    const mergedPresets = mergePresetConfigs(resolvedPresets);
+    if (opts.mode === "serve") {
+        try {
+            return await runServeMode(opts, workdir, resolvedPresets);
+        }
+        catch (err) {
+            process.stderr.write(`sshell: serve error: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
+    }
+    if (opts.mode === "mcp") {
+        try {
+            return await runMcpMode(opts, workdir, resolvedPresets);
+        }
+        catch (err) {
+            process.stderr.write(`sshell: mcp error: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
+    }
+    // Standard interactive / command shell mode
+    const overlay = workdir ? new OverlayFs(workdir) : undefined;
+    const backend = deps.backend ?? new UnkernelBackend();
+    const effectiveCommand = opts.command && opts.command.length > 0
+        ? opts.command
+        : mergedPresets.defaultCommand;
+    let exitCode;
+    try {
+        exitCode = await backend.run({
+            distro: opts.distro,
+            netMode: opts.netMode,
+            enableNet: opts.enableNet,
+            fs: overlay,
+            command: effectiveCommand,
+            forwards: opts.forwards.length > 0 ? opts.forwards : undefined,
+            presets: resolvedPresets.length > 0 ? resolvedPresets : undefined,
+            env: Object.keys(opts.env).length > 0 ? opts.env : undefined,
+        });
+    }
+    catch (err) {
+        process.stderr.write(`sshell: sandbox error: ${err instanceof Error ? err.message : String(err)}\n`);
+        return 1;
+    }
+    if (opts.autoDiscard || !overlay || !workdir) {
+        return exitCode;
+    }
+    const changes = await overlay.collectChanges();
+    if (changes.length === 0) {
+        process.stdout.write("\nNo changes made.\n");
+        return exitCode;
+    }
+    process.stdout.write(`\n${formatSummary(changes)}\n`);
+    const conflicts = await overlay.detectHostConflicts(changes);
+    if (conflicts.length > 0) {
+        process.stderr.write(`\nWarning: ${conflicts.length} file(s) changed externally on host during this session:\n` +
+            conflicts.map((c) => `  ! ${c.path}: ${c.reason}`).join("\n") +
+            "\n");
+    }
+    if (opts.dryRun) {
+        const diffText = formatChangesDiff(changes);
+        if (diffText) {
+            process.stdout.write(`\n${diffText}\n`);
+        }
+        process.stdout.write("\nDry run: no changes were written to disk.\n");
+        return exitCode;
+    }
+    const shouldApply = await promptCommitDecision(workdir, changes);
+    if (!shouldApply) {
+        process.stdout.write("Discarded all changes.\n");
+        return exitCode;
+    }
+    try {
+        const result = conflicts.length > 0
+            ? await commitChanges(workdir, changes)
+            : await commitOverlay(overlay);
+        process.stdout.write(`Committed ${result.applied} change${result.applied === 1 ? "" : "s"} to ${workdir} ` +
+            `(+${result.added} ~${result.modified} -${result.deleted}).\n`);
+        return exitCode;
+    }
+    catch (err) {
+        if (err instanceof SecurityError || err instanceof ConflictError) {
+            process.stderr.write(`\nsshell: COMMIT ABORTED — host disk untouched:\n  ${err.message}\n`);
+            return 1;
+        }
+        process.stderr.write(`\nsshell: failed to commit changes: ${err instanceof Error ? err.message : String(err)}\n`);
+        return 1;
+    }
+}
+function isMainModule() {
+    try {
+        if (sea.isSea())
+            return true;
+    }
+    catch {
+        // Ignore outside SEA
+    }
+    const entry = process.argv[1];
+    if (!entry)
+        return false;
+    try {
+        const entryReal = fs.realpathSync(path.resolve(entry));
+        const selfReal = fs.realpathSync(fileURLToPath(import.meta.url));
+        return entryReal === selfReal;
+    }
+    catch {
+        try {
+            return (path.resolve(entry) === path.resolve(fileURLToPath(import.meta.url)));
+        }
+        catch {
+            return false;
+        }
+    }
+}
+if (isMainModule()) {
+    runCli(process.argv.slice(2))
+        .then((code) => {
+        process.exit(code);
+    })
+        .catch((err) => {
+        process.stderr.write(`sshell: fatal error: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`);
+        process.exit(1);
+    });
+}
+//# sourceMappingURL=cli.js.map

@@ -1,0 +1,20 @@
+/**
+ * Public SDK for building isolated, native-feeling applications on top of sshell.
+ */
+export { forwardPort, parseForwardSpec, } from "./backend/forward.js";
+export { createNetDevice, resolveNetworkMode, SandboxSession, } from "./backend/session.js";
+export { UnkernelBackend } from "./backend/unkernel.js";
+export { atomicWriteFile, commitChanges, commitOverlay, ConflictError, SecurityError, validateSymlinkTarget, validateTargetPath, } from "./fs/commit.js";
+export { computeUnifiedDiff, formatChangesDiff, formatSummary, isBinaryBuffer, } from "./fs/diff.js";
+export { DEFAULT_MAX_UPPER_BYTES, OverlayFs, } from "./fs/overlay-fs.js";
+export { forwardMcpToLiveSession, handleMcpMessage, MCP_TOOLS, runMcpBridge, runMcpServer, } from "./control/mcp.js";
+export { startControlServer, } from "./control/server.js";
+export { clearActiveSession, getSessionFilePath, readActiveSession, writeActiveSession, } from "./control/session-file.js";
+export { applyPresetsToSession, findPreset, formatPresetsList, LAUNCH_PRESETS, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
+export { installDesktopApp, installNotesDesktopApp, resolveSshellLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, } from "./setup/install.js";
+export { pickHostFolder } from "./utils/dialog.js";
+export { generateAppIconIcns, generateAppIconIco } from "./utils/icons.js";
+export { openNativeAppWindow, } from "./utils/launcher.js";
+export { GUEST_WORK_DIR, guestPathToRelative, normalizeGuestPath, resolveHostPath, stripWorkPrefix, } from "./utils/paths.js";
+export { DEFAULT_NOTES_HOST_PORT, ensureDefaultNotesDir, NOTES_GUEST_PORT, runNotesAppCli, startNotesApp, } from "./apps/notes/index.js";
+//# sourceMappingURL=index.js.map

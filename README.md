@@ -33,7 +33,7 @@
 
 ### 1. Install `sshell` (macOS, Windows, Linux)
 
-Requires **Node.js 24+** (`node -v`). Install directly from GitHub with npm (compiles automatically via `prepare`):
+Requires **Node.js 24+** (`node -v`). Install directly from GitHub with npm (ships prebuilt `dist/` so no compile step is required during install):
 
 ```sh
 # Public repo / HTTPS git credentials
@@ -380,7 +380,7 @@ git clone https://github.com/rwrife/sshell.git
 cd sshell
 npm install
 npm run typecheck     # TypeScript strict check
-npm run build         # Compile ESM + type declarations to dist/
+npm run compile       # Compile ESM + type declarations to dist/ (commit dist/ when changing src/)
 npm test              # Run unit + live Alpine VM integration tests
 npm link              # Link local `sshell` CLI globally
 npm run setup         # Pre-cache offline Alpine VM

@@ -30,8 +30,11 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Build TypeScript
-        run: npm run build
+      - name: Compile TypeScript and verify dist/ is up to date
+        run: |
+          node -e "const fs = require('node:fs'); fs.rmSync('dist', { recursive: true, force: true });"
+          npm run compile
+          node -e "const { execFileSync } = require('node:child_process'); const out = execFileSync('git', ['status', '--porcelain', 'dist'], { encoding: 'utf8' }).trim(); if (out) { console.error('Committed dist/ is out of date. Run npm run compile and commit dist/.\n' + out); process.exit(1); }"
 
       - name: Run unit tests
         run: npm test
