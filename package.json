@@ -13,8 +13,7 @@
   },
   "bin": {
     "vesyx": "./dist/cli.js",
-    "ves": "./dist/cli.js",
-    "sshell": "./dist/cli.js"
+    "ves": "./dist/cli.js"
   },
   "files": [
     "dist/**/*.js",
