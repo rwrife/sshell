@@ -1,0 +1,428 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createImageFromKwsparse } from "unkernel";
+import unkernelPkg from "unkernel/package.json" with { type: "json" };
+import { getBundledDataDiskTemplate, SandboxSession, } from "../backend/session.js";
+const LAYER_SCHEMA_VERSION = 1;
+/**
+ * Default host directory for distro-scoped preset layer images:
+ *   $SSHELL_LAYER_CACHE_DIR
+ *   or $SSHELL_CACHE_DIR/layers
+ *   or $XDG_CACHE_HOME/sshell/layers
+ *   or ~/.cache/sshell/layers
+ */
+export function defaultLayerCacheDir() {
+    if (process.env.SSHELL_LAYER_CACHE_DIR) {
+        return path.resolve(process.env.SSHELL_LAYER_CACHE_DIR);
+    }
+    if (process.env.SSHELL_CACHE_DIR) {
+        return path.resolve(process.env.SSHELL_CACHE_DIR, "layers");
+    }
+    const xdg = process.env.XDG_CACHE_HOME;
+    if (xdg) {
+        return path.join(xdg, "sshell", "layers");
+    }
+    return path.join(os.homedir(), ".cache", "sshell", "layers");
+}
+function normalizeBuildEnv(env) {
+    if (!env)
+        return undefined;
+    const entries = Object.entries(env)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return entries.length > 0 ? entries : undefined;
+}
+function computeLayerId(input) {
+    const payload = JSON.stringify({
+        schema: LAYER_SCHEMA_VERSION,
+        unkernelVersion: input.unkernelVersion,
+        distro: input.distro,
+        parentId: input.parentId,
+        user: input.user,
+        command: input.command,
+        ...(input.buildEnv ? { buildEnv: input.buildEnv } : {}),
+    });
+    return crypto.createHash("sha256").update(payload).digest("hex").slice(0, 24);
+}
+/**
+ * Compute the deterministic Docker-style Merkle chain of layers for a given
+ * `(distro, presets)` combination.
+ *
+ * - Distro and unkernel version are baked into both the content hash and the
+ *   on-disk directory (`v<unkernelVersion>/<distro>/<layerId>.img`) so layers
+ *   for different distros (e.g. Alpine vs Debian) never collide.
+ * - Duplicate identical `(user, command)` steps across combined presets (such
+ *   as shared `git/curl` or `Node.js` bootstrap steps) are deduplicated in
+ *   order so presets maximize shared layer cache hits.
+ */
+export function planPresetLayers(distro, presets, options = {}) {
+    const cacheRoot = options.cacheDir ?? defaultLayerCacheDir();
+    const unkernelVersion = options.unkernelVersion ?? unkernelPkg.version;
+    const distroDir = path.join(cacheRoot, `v${unkernelVersion}`, distro);
+    const normalizedEnv = normalizeBuildEnv(options.buildEnv);
+    const layers = [];
+    const seenSteps = new Set();
+    let parentId = null;
+    for (const preset of presets) {
+        for (const step of preset.setupSteps) {
+            const user = step.user ?? "user";
+            const dedupeKey = `${user}\0${step.command}`;
+            if (seenSteps.has(dedupeKey)) {
+                continue;
+            }
+            seenSteps.add(dedupeKey);
+            const id = computeLayerId({
+                unkernelVersion,
+                distro,
+                parentId,
+                user,
+                command: step.command,
+                buildEnv: normalizedEnv,
+            });
+            layers.push({
+                id,
+                parentId,
+                distro,
+                unkernelVersion,
+                presetName: preset.name,
+                label: step.label,
+                command: step.command,
+                user,
+                timeoutMs: step.timeoutMs ?? 120_000,
+                imagePath: path.join(distroDir, `${id}.img`),
+                metaPath: path.join(distroDir, `${id}.json`),
+            });
+            parentId = id;
+        }
+    }
+    return layers;
+}
+async function isValidCachedLayer(layer) {
+    try {
+        const [imgStat, rawMeta] = await Promise.all([
+            fsp.stat(layer.imagePath),
+            fsp.readFile(layer.metaPath, "utf8"),
+        ]);
+        if (!imgStat.isFile() || imgStat.size === 0)
+            return false;
+        const meta = JSON.parse(rawMeta);
+        return (meta.schema === LAYER_SCHEMA_VERSION &&
+            meta.id === layer.id &&
+            meta.distro === layer.distro &&
+            meta.unkernelVersion === layer.unkernelVersion);
+    }
+    catch {
+        return false;
+    }
+}
+/**
+ * Copy a cached parent layer image into a new writable build image.
+ * Uses zero-copy CoW reflink (`COPYFILE_FICLONE`) on APFS / Btrfs / XFS and
+ * falls back to standard file copy where reflinks are unavailable.
+ */
+async function cloneLayerImage(src, dest) {
+    try {
+        await fsp.copyFile(src, dest, fs.constants.COPYFILE_FICLONE);
+    }
+    catch {
+        await fsp.copyFile(src, dest);
+    }
+}
+async function createBaseDataDisk(dest) {
+    const template = await getBundledDataDiskTemplate();
+    await createImageFromKwsparse(dest, template);
+}
+/**
+ * Resolve the cached leaf layer for `(distro, presets)`, building only the
+ * missing tail of the layer chain in isolated builder VMs (with no `/work`
+ * mounted and no user runtime secrets).
+ *
+ * Returns `undefined` when the selected presets have zero setup steps.
+ */
+export async function resolveOrBuildPresetLayer(options) {
+    const log = options.log ?? ((msg) => process.stderr.write(`${msg}\n`));
+    const layers = planPresetLayers(options.distro, options.presets, {
+        cacheDir: options.cacheDir,
+        buildEnv: options.buildEnv,
+    });
+    if (layers.length === 0) {
+        return undefined;
+    }
+    // Ensure the distro-specific layer directory exists
+    await fsp.mkdir(path.dirname(layers[0].imagePath), { recursive: true });
+    // Walk from leaf backward to find the deepest cached layer in the chain
+    let deepestHit = -1;
+    if (!options.rebuild) {
+        for (let i = layers.length - 1; i >= 0; i--) {
+            if (await isValidCachedLayer(layers[i])) {
+                deepestHit = i;
+                break;
+            }
+        }
+    }
+    const leaf = layers[layers.length - 1];
+    const presetNames = options.presets.map((p) => p.name).join(",");
+    if (deepestHit === layers.length - 1) {
+        log(`[cache:${options.distro}] Reusing cached layer ${leaf.id.slice(0, 12)} (${presetNames})`);
+        return {
+            layerPath: leaf.imagePath,
+            layerId: leaf.id,
+            distro: options.distro,
+            layers,
+            cachedCount: layers.length,
+            builtCount: 0,
+        };
+    }
+    const cachedCount = deepestHit + 1;
+    const builtCount = layers.length - cachedCount;
+    if (cachedCount > 0) {
+        const base = layers[deepestHit];
+        log(`[cache:${options.distro}] Reusing ${cachedCount}/${layers.length} cached layer${cachedCount === 1 ? "" : "s"} (base ${base.id.slice(0, 12)}); building ${builtCount} new layer${builtCount === 1 ? "" : "s"}...`);
+    }
+    else {
+        log(`[cache:${options.distro}] Building ${builtCount} layer${builtCount === 1 ? "" : "s"} for ${presetNames} (cached for future runs)...`);
+    }
+    for (let i = cachedCount; i < layers.length; i++) {
+        const layer = layers[i];
+        const tmpTag = `${process.pid}.${crypto.randomBytes(6).toString("hex")}`;
+        const tmpImgPath = `${layer.imagePath}.${tmpTag}.tmp`;
+        const tmpMetaPath = `${layer.metaPath}.${tmpTag}.tmp`;
+        try {
+            if (i === 0) {
+                await createBaseDataDisk(tmpImgPath);
+            }
+            else {
+                await cloneLayerImage(layers[i - 1].imagePath, tmpImgPath);
+            }
+            log(`[layer ${i + 1}/${layers.length} ${options.distro}:${layer.id.slice(0, 12)}] ${layer.label}...`);
+            // Boot a clean builder VM with NO host workspace mounted so project
+            // files can never leak into the shared layer cache.
+            const builder = await SandboxSession.start({
+                distro: options.distro,
+                netMode: options.netMode,
+                dataDiskPath: tmpImgPath,
+                dataDiskSnapshot: false,
+            });
+            try {
+                const res = await builder.exec("/bin/sh", ["-c", layer.command], {
+                    user: layer.user,
+                    ...(options.buildEnv ? { env: options.buildEnv } : {}),
+                    timeout: layer.timeoutMs,
+                });
+                if ((res.exitCode ?? 1) !== 0) {
+                    const detail = (res.stderr || res.stdout || "").trim();
+                    const offlineHint = options.netMode === "none"
+                        ? " (layer is not cached yet and --net=none blocked downloads)"
+                        : "";
+                    throw new Error(`Preset "${layer.presetName}" failed building layer ${layer.id.slice(0, 12)} (${options.distro}) during "${layer.label}" (exit ${res.exitCode})${offlineHint}${detail ? `:\n${detail}` : ""}`);
+                }
+                // Flush ext4 journal & dirty pages cleanly to the FileDisk before stopping
+                await builder.sync();
+            }
+            finally {
+                await builder.stop();
+            }
+            const meta = {
+                schema: LAYER_SCHEMA_VERSION,
+                id: layer.id,
+                parentId: layer.parentId,
+                distro: layer.distro,
+                unkernelVersion: layer.unkernelVersion,
+                presetName: layer.presetName,
+                label: layer.label,
+                user: layer.user,
+                command: layer.command,
+                createdAt: new Date().toISOString(),
+            };
+            // Atomically commit .img first, then .json (which serves as the validity marker)
+            await fsp.rename(tmpImgPath, layer.imagePath);
+            await fsp.writeFile(tmpMetaPath, `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+            await fsp.rename(tmpMetaPath, layer.metaPath);
+        }
+        catch (err) {
+            await fsp.rm(tmpImgPath, { force: true }).catch(() => { });
+            await fsp.rm(tmpMetaPath, { force: true }).catch(() => { });
+            throw err;
+        }
+    }
+    return {
+        layerPath: leaf.imagePath,
+        layerId: leaf.id,
+        distro: options.distro,
+        layers,
+        cachedCount,
+        builtCount,
+    };
+}
+/**
+ * Return allocated on-disk bytes for a sparse image file (`blocks * 512` on
+ * POSIX filesystems, falling back to `size` on platforms without `blocks`).
+ */
+function allocatedDiskBytes(stat) {
+    if (typeof stat.blocks === "number" && stat.blocks >= 0) {
+        return Math.min(stat.size, stat.blocks * 512);
+    }
+    return stat.size;
+}
+/**
+ * List cached preset layers across all distros (or filtered to one distro).
+ */
+export async function listCachedLayers(options = {}) {
+    const cacheRoot = options.cacheDir ?? defaultLayerCacheDir();
+    let versionDirs;
+    try {
+        versionDirs = await fsp.readdir(cacheRoot, { withFileTypes: true });
+    }
+    catch (err) {
+        if (err.code === "ENOENT")
+            return [];
+        throw err;
+    }
+    const results = [];
+    for (const vDir of versionDirs) {
+        if (!vDir.isDirectory())
+            continue;
+        const vPath = path.join(cacheRoot, vDir.name);
+        let distroDirs;
+        try {
+            distroDirs = await fsp.readdir(vPath, { withFileTypes: true });
+        }
+        catch {
+            continue;
+        }
+        for (const dDir of distroDirs) {
+            if (!dDir.isDirectory())
+                continue;
+            if (options.distro && dDir.name !== options.distro)
+                continue;
+            const dPath = path.join(vPath, dDir.name);
+            let entries;
+            try {
+                entries = await fsp.readdir(dPath, { withFileTypes: true });
+            }
+            catch {
+                continue;
+            }
+            for (const entry of entries) {
+                if (!entry.isFile() || !entry.name.endsWith(".json"))
+                    continue;
+                const metaPath = path.join(dPath, entry.name);
+                const imagePath = metaPath.slice(0, -".json".length) + ".img";
+                try {
+                    const [raw, stat] = await Promise.all([
+                        fsp.readFile(metaPath, "utf8"),
+                        fsp.stat(imagePath),
+                    ]);
+                    const meta = JSON.parse(raw);
+                    if (!meta.id || !meta.distro)
+                        continue;
+                    results.push({
+                        ...meta,
+                        imagePath,
+                        metaPath,
+                        diskBytes: allocatedDiskBytes(stat),
+                        apparentBytes: stat.size,
+                    });
+                }
+                catch {
+                    // Ignore orphaned or corrupted metadata entries
+                }
+            }
+        }
+    }
+    results.sort((a, b) => {
+        if (a.distro !== b.distro)
+            return a.distro.localeCompare(b.distro);
+        return b.createdAt.localeCompare(a.createdAt);
+    });
+    return results;
+}
+/**
+ * Remove cached preset layers (all distros, or only `options.distro`).
+ */
+export async function clearLayerCache(options = {}) {
+    const layers = await listCachedLayers(options);
+    let removedLayers = 0;
+    let reclaimedBytes = 0;
+    for (const layer of layers) {
+        reclaimedBytes += layer.diskBytes;
+        await fsp.rm(layer.imagePath, { force: true }).catch(() => { });
+        await fsp.rm(layer.metaPath, { force: true }).catch(() => { });
+        removedLayers++;
+    }
+    // Also sweep any leftover .tmp files or empty distro directories
+    const cacheRoot = options.cacheDir ?? defaultLayerCacheDir();
+    try {
+        const versionDirs = await fsp.readdir(cacheRoot, { withFileTypes: true });
+        for (const vDir of versionDirs) {
+            if (!vDir.isDirectory())
+                continue;
+            const vPath = path.join(cacheRoot, vDir.name);
+            const distroDirs = await fsp.readdir(vPath, { withFileTypes: true });
+            for (const dDir of distroDirs) {
+                if (!dDir.isDirectory())
+                    continue;
+                if (options.distro && dDir.name !== options.distro)
+                    continue;
+                const dPath = path.join(vPath, dDir.name);
+                await fsp.rm(dPath, { recursive: true, force: true }).catch(() => { });
+            }
+            const remaining = await fsp.readdir(vPath).catch(() => []);
+            if (remaining.length === 0) {
+                await fsp.rmdir(vPath).catch(() => { });
+            }
+        }
+    }
+    catch {
+        // Cache directory may not exist
+    }
+    return { removedLayers, reclaimedBytes };
+}
+export function formatBytes(bytes) {
+    if (bytes < 1024)
+        return `${bytes} B`;
+    if (bytes < 1024 * 1024)
+        return `${(bytes / 1024).toFixed(1)} KiB`;
+    if (bytes < 1024 * 1024 * 1024) {
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+    }
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
+}
+/**
+ * Format a human-readable summary of cached preset layers grouped by distro.
+ */
+export function formatLayerCacheList(layers, cacheDir = defaultLayerCacheDir()) {
+    if (layers.length === 0) {
+        return (`No cached preset layers found in ${cacheDir}.\n` +
+            `Layers are cached automatically when you run \`sshell --preset <name>\`.\n`);
+    }
+    const byDistro = new Map();
+    let totalDisk = 0;
+    for (const layer of layers) {
+        totalDisk += layer.diskBytes;
+        const list = byDistro.get(layer.distro) ?? [];
+        list.push(layer);
+        byDistro.set(layer.distro, list);
+    }
+    const lines = [
+        `Cached preset layers (${cacheDir}):`,
+        "",
+    ];
+    for (const [distro, items] of byDistro) {
+        const distroTotal = items.reduce((sum, item) => sum + item.diskBytes, 0);
+        lines.push(`  [${distro}] (${items.length} layer${items.length === 1 ? "" : "s"}, ${formatBytes(distroTotal)} on disk)`);
+        for (const item of items) {
+            const id = item.id.slice(0, 12);
+            const size = formatBytes(item.diskBytes).padStart(9);
+            const preset = item.presetName.padEnd(11);
+            lines.push(`    ${id}  ${size}  ${preset}  ${item.label}`);
+        }
+        lines.push("");
+    }
+    lines.push(`Total: ${layers.length} layer${layers.length === 1 ? "" : "s"}, ${formatBytes(totalDisk)} on disk (sparse ext4 images).`, "Run `sshell cache clear` (or `sshell cache clear --distro alpine`) to reclaim space.");
+    return `${lines.join("\n")}\n`;
+}
+//# sourceMappingURL=layer-cache.js.map

@@ -4,7 +4,7 @@
 export { forwardPort, parseForwardSpec, type ForwardSpec, type PortForward, } from "./backend/forward.js";
 export { createNetDevice, resolveNetworkMode, SandboxSession, type ExtraMount, type SandboxSessionOptions, } from "./backend/session.js";
 export type { DistroName, NetworkMode, SandboxBackend, SandboxOptions, } from "./backend/types.js";
-export { UnkernelBackend } from "./backend/unkernel.js";
+export { startSessionWithPresets, UnkernelBackend, type StartWithPresetsOptions, } from "./backend/unkernel.js";
 export { atomicWriteFile, commitChanges, commitOverlay, ConflictError, SecurityError, validateSymlinkTarget, validateTargetPath, type CommitOptions, type CommitResult, } from "./fs/commit.js";
 export { computeUnifiedDiff, formatChangesDiff, formatSummary, isBinaryBuffer, type FormatOptions, } from "./fs/diff.js";
 export { DEFAULT_MAX_UPPER_BYTES, OverlayFs, type FsChange, type FsChangeKind, type HostConflict, type OverlayChangeEvent, type OverlayEventType, type OverlayFsOptions, type OverlayFsStats, } from "./fs/overlay-fs.js";
@@ -12,6 +12,7 @@ export { forwardMcpToLiveSession, handleMcpMessage, MCP_TOOLS, runMcpBridge, run
 export { startControlServer, type ControlServer, type ControlServerOptions, } from "./control/server.js";
 export { clearActiveSession, getSessionFilePath, readActiveSession, writeActiveSession, type ActiveSessionRecord, } from "./control/session-file.js";
 export { applyPresetsToSession, findPreset, formatPresetsList, LAUNCH_PRESETS, mergePresetConfigs, resolvePresets, type LaunchPreset, type MergedPresetConfig, type PresetSetupStep, } from "./presets/index.js";
+export { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, planPresetLayers, resolveOrBuildPresetLayer, type CachedLayerInfo, type LayerMetadata, type PlanLayersOptions, type PlannedLayer, type ResolvedPresetLayer, type ResolvePresetLayerOptions, } from "./presets/layer-cache.js";
 export { installDesktopApp, installNotesDesktopApp, resolveSshellLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, type DesktopAppSpec, type NotesInstallOptions, type NotesInstallResult, type PlatformSetupOptions, type PlatformSetupResult, } from "./setup/install.js";
 export { pickHostFolder } from "./utils/dialog.js";
 export { generateAppIconIcns, generateAppIconIco } from "./utils/icons.js";
