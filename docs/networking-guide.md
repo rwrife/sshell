@@ -1,10 +1,10 @@
 # VM networking setup and maintenance
 
-sshell has two layers of networking:
+vesyx has two layers of networking:
 
-1. **Single-VM modes** (`sshell`, `serve`, `mcp`): one VM with `full` (default),
+1. **Single-VM modes** (`vesyx`, `serve`, `mcp`): one VM with `full` (default),
    `local`, or `none` networking, plus loopback port forwarding.
-2. **Managed private networks** (`sshell network`): several VMs started from one
+2. **Managed private networks** (`vesyx network`): several VMs started from one
    JSON manifest. They share named private networks, follow directional connection
    rules and per-VM ingress/egress allowlists, and are published to the host only
    when you ask.
@@ -15,14 +15,14 @@ How it works internally is covered in the [networking design](networking-design.
 
 ### The default is wide open
 
-Out of the box, `sshell` boots with `--net=full`. The guest can open TCP
+Out of the box, `vesyx` boots with `--net=full`. The guest can open TCP
 connections to anything the host can reach: the internet, your LAN, cloud
 metadata endpoints, and services on the host's loopback via `10.0.2.2` /
-`host.sshell.local`. Because that is a lot of access, sshell prints a warning on
+`host.sshell.local`. Because that is a lot of access, vesyx prints a warning on
 stderr whenever full networking is used without an explicit `--net` flag:
 
 ```text
-sshell: warning: networking is wide open (--net=full): this VM can reach the internet,
+vesyx: warning: networking is wide open (--net=full): this VM can reach the internet,
         your LAN and services on this machine's loopback (via 10.0.2.2).
         ...
 ```
@@ -31,23 +31,23 @@ To silence it, do one of these:
 
 | Want | Command |
 | --- | --- |
-| Keep full networking, acknowledge it | `sshell --net` (or `--net=full`) |
+| Keep full networking, acknowledge it | `vesyx --net` (or `--net=full`) |
 | Keep full networking everywhere, no warning | `export SSHELL_NO_NET_WARNING=1` |
-| Only host loopback services | `sshell --net=local` |
-| No network at all | `sshell --no-net` (or `--net=none`) |
+| Only host loopback services | `vesyx --net=local` |
+| No network at all | `vesyx --no-net` (or `--net=none`) |
 
-`sshell app notes` and SDK sessions (`SandboxSession.start`) are not affected.
+`vesyx app notes` and SDK sessions (`SandboxSession.start`) are not affected.
 They stay offline unless you pass a network mode explicitly.
 
 ### Pick the narrowest mode
 
 | Need | Command |
 | --- | --- |
-| Offline shell | `sshell --no-net` |
-| Offline shell without a host folder | `sshell --no-net --no-mount` |
-| Guest access to host loopback services only | `sshell --net=local` |
-| Unrestricted networking | `sshell --net` |
-| Host access to one guest TCP port, with no guest egress | `sshell --no-net --forward 8080:3000` |
+| Offline shell | `vesyx --no-net` |
+| Offline shell without a host folder | `vesyx --no-net --no-mount` |
+| Guest access to host loopback services only | `vesyx --net=local` |
+| Unrestricted networking | `vesyx --net` |
+| Host access to one guest TCP port, with no guest egress | `vesyx --no-net --forward 8080:3000` |
 
 `--forward` always goes over vsock, so it works even with `--no-net`. Use
 `--forward 0:3000` to get an OS-assigned host port; the chosen port is printed.
@@ -74,8 +74,8 @@ Save this as `sshell.network.json`. It is the same file as
 ```
 
 ```sh
-sshell network validate            # parse + print the compiled topology
-sshell network up --shell alpha    # boot both VMs, open a shell in alpha
+vesyx network validate            # parse + print the compiled topology
+vesyx network up --shell alpha    # boot both VMs, open a shell in alpha
 # inside alpha, any TCP port on beta is reachable by name:
 nc -w 2 beta 9000
 ```
@@ -118,7 +118,7 @@ This is [`examples/networks/web-db.network.json`](../examples/networks/web-db.ne
 ```
 
 ```sh
-sshell network up examples/networks/web-db.network.json
+vesyx network up examples/networks/web-db.network.json
 curl http://127.0.0.1:8080/        # -> web says: hello-from-db
 ```
 
@@ -213,7 +213,7 @@ A **publication** works only when `access.ingress` is absent or contains a
 `{host: true}` rule for the guest port. Manifests that publish a port the
 ingress list does not allow are rejected at validation.
 
-Identity is assigned by sshell when each VM is booted. A VM cannot spoof another
+Identity is assigned by vesyx when each VM is booted. A VM cannot spoof another
 service's identity, because every VM has its own policy-enforcing network
 backend.
 
@@ -232,14 +232,14 @@ resolver, subject to the rules above.
   `egress: "full"` and no `access.egress`.
 - IPv4 only.
 - Up to 200 services and 1024 rules per list.
-- All VMs run inside one `sshell network up` process. Stopping it stops them all.
+- All VMs run inside one `vesyx network up` process. Stopping it stops them all.
 
 ## 3. Operating and maintaining a network
 
 ### Validate before every change
 
 ```sh
-sshell network validate path/to/manifest.json
+vesyx network validate path/to/manifest.json
 ```
 
 This command boots nothing. It rejects unknown fields, dangling names, rules
@@ -250,14 +250,14 @@ ceiling and allowlists. Run it in CI next to your manifest.
 ### Explain a decision
 
 ```sh
-sshell network check web-db.network.json --from web --to db --port 5432
+vesyx network check web-db.network.json --from web --to db --port 5432
 # ALLOW: web -> db tcp/5432 via network backend
-sshell network check web-db.network.json --from db --to web --port 8080
+vesyx network check web-db.network.json --from db --to web --port 8080
 # DENY: no connection rule db -> web tcp/8080 on network(s) backend
-sshell network check web-db.network.json --from host --to db --port 5432
-sshell network check allowlist.network.json --from agent --to-dns api.github.com --port 443
-sshell network check allowlist.network.json --from agent --to-host --port 11434
-sshell network check web-db.network.json --from web --to-ip 192.168.1.10 --port 80
+vesyx network check web-db.network.json --from host --to db --port 5432
+vesyx network check allowlist.network.json --from agent --to-dns api.github.com --port 443
+vesyx network check allowlist.network.json --from agent --to-host --port 11434
+vesyx network check web-db.network.json --from web --to-ip 192.168.1.10 --port 80
 ```
 
 Exit codes: `0` allow, `1` deny, `2` usage or manifest error. That makes `check`
@@ -265,7 +265,7 @@ usable as a regression test for your policy.
 
 ### Watch live traffic decisions
 
-`sshell network up` always logs denials on stderr:
+`vesyx network up` always logs denials on stderr:
 
 ```text
 [net] DENY connect db -> web:8080: no connection rule db -> web tcp/8080 on network(s) backend
@@ -291,12 +291,12 @@ compiled once at start-up; there is no live reload.
 | Host can't reach a published port | `validate` shows `publish:`. The host port may be in use (`up` fails with EADDRINUSE). Use `hostPort: 0` to pick a free one |
 | External API blocked with `egress: "internet"` | The name may resolve to a private or CGNAT address; use `--verbose` to see the address that was refused |
 | `dns` rule matches but connect is refused | The app connected to an address it did not resolve itself (hard-coded IP or a different name). Add a `cidr` rule, or resolve the exact name |
-| Warning on every `sshell` launch | Pass `--net`, `--net=local` or `--no-net`, or set `SSHELL_NO_NET_WARNING=1` |
+| Warning on every `vesyx` launch | Pass `--net`, `--net=local` or `--no-net`, or set `SSHELL_NO_NET_WARNING=1` |
 
 ## 4. SDK
 
 ```ts
-import { NetworkGroup, parseNetworkConfig } from "sshell";
+import { NetworkGroup, parseNetworkConfig } from "vesyx";
 
 const config = parseNetworkConfig(await fs.readFile("sshell.network.json", "utf8"));
 const group = await NetworkGroup.start(config, {
