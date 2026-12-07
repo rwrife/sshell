@@ -143,7 +143,7 @@ export interface CliOptions {
 
 export const HELP_TEXT = `Usage:
   sshell [options] [-- <command...>]
-  sshell setup [options]                   Prepare sshell (pre-cache offline Linux VM)
+  sshell setup [options]                   Optional: pre-cache Linux image for offline use
   sshell presets                           List all premade launch presets (--preset)
   sshell cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
   sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
@@ -165,6 +165,8 @@ Demo App (separate installer built on top of sshell):
   sshell app explorer install [options]    Install desktop icon/launcher
   sshell app explorer uninstall [options]  Remove desktop icon/launcher only
   sshell explorer [install|uninstall]      Shorthand for "sshell app explorer ..."
+
+Missing Linux images are downloaded automatically on first launch.
 
 Options:
   -d, --background       Start a managed shell VM detached from this terminal

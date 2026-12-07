@@ -38,29 +38,29 @@ and the [networking design](docs/networking-design.md).
 
 Requires **Node.js 24+** (`node -v`). Copy and paste each step below on macOS, Windows, or Linux:
 
+**No manual setup required:** install `sshell`, then run it. The Linux image downloads and caches automatically on first launch; you do not need to run `sshell setup`.
+
 ### 1. Install `sshell`
 
 ```sh
 npm install -g github:rwrife/sshell
 ```
 
-### 2. Download the offline Linux image (one-time)
-
-```sh
-sshell setup
-```
-
-### 3. Start a secure shell
+### 2. Start a secure shell
 
 ```sh
 sshell
 ```
 
+The first launch downloads the selected Linux image before starting your shell. This one-time host download requires internet access even with `--net=none`; that flag keeps the guest offline, not the host download. Later launches reuse the cached image and can run offline.
+
+To prepare for offline use ahead of time, optionally run `sshell setup` (or `sshell setup --distro debian` for Debian). No demo desktop apps are installed automatically.
+
 You are now inside an isolated Linux shell with your current folder mounted at `/work` in memory.
 
 > **Networking is wide open by default.** The VM can reach the internet, your LAN, and services on your machine's loopback (via `10.0.2.2`), and sshell prints a warning on launch to remind you. Use `--net=local` or `--no-net` to restrict it, pass `--net` to acknowledge full networking and hide the warning, or set `SSHELL_NO_NET_WARNING=1`.
 
-### 4. Make a test edit and exit
+### 3. Make a test edit and exit
 
 Inside the `sshell` prompt:
 
@@ -508,7 +508,7 @@ npm run typecheck     # TypeScript strict check
 npm run compile       # Compile ESM + type declarations to dist/ (commit dist/ when changing src/)
 npm test              # Run unit + live Alpine VM integration tests
 npm link              # Link local `sshell` CLI globally
-npm run setup         # Pre-cache offline Alpine VM
+npm run setup         # Optional: pre-cache Alpine VM for offline use (otherwise automatic on first launch)
 npm run setup:notes   # Install the optional SShell Notes demo desktop app
 npm run sea:blob      # Bundle dist/bundle.cjs + dist/sea-prep.blob for Node SEA
 ```

@@ -294,10 +294,17 @@ function createDistroProgressHandler(): {
   onProgress: (p: FetchDistroProgress) => void;
   finish: () => void;
 } {
+  let announcedDownload = false;
   let printedDownload = false;
   let lastPct = -1;
 
   const onProgress = (p: FetchDistroProgress): void => {
+    if (p.stage === "download" && !announcedDownload) {
+      announcedDownload = true;
+      process.stderr.write(
+        `sshell: downloading ${p.name} Linux image automatically for first use; future launches reuse the cache.\n`,
+      );
+    }
     if (p.stage === "download" && p.loaded !== undefined) {
       printedDownload = true;
       if (p.total && p.total > 0) {
