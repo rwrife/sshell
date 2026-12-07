@@ -100,12 +100,11 @@ describe("live VM CPU & RAM allocation", () => {
       expect(session.cpus).toBe(2);
       expect(session.memoryMiB).toBe(512);
 
-      const nprocRes = await session.exec(["nproc"]);
+      const nprocRes = await session.exec("nproc");
       expect(nprocRes.exitCode).toBe(0);
       expect(nprocRes.stdout.trim()).toBe("2");
 
-      const memRes = await session.exec([
-        "/bin/sh",
+      const memRes = await session.exec("/bin/sh", [
         "-c",
         "awk '/^MemTotal:/ {print $2}' /proc/meminfo",
       ]);
