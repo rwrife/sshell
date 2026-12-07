@@ -1,4 +1,5 @@
 node_modules/
+.worktrees/
 dist/bundle.cjs
 dist/sea-prep.blob
 coverage/
