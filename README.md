@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.jpg" alt="sshell — Cross-Platform Ephemeral Secure Shell" width="100%" />
+  <img src="assets/hero.jpg" alt="Vesyx — instant Linux, isolated execution" width="100%" />
 </p>
 
 <h3 align="center">Instant, ephemeral Linux shells and sandboxed desktop apps — powered by WebAssembly.</h3>
@@ -19,14 +19,16 @@
   <a href="#-technical-reference--development">Advanced Options &amp; Reference</a>
 </p>
 
+> **Vesyx (formerly sshell).** The `vesyx` command is the new primary CLI; `ves` and `sshell` remain aliases. Existing configuration paths, environment variables, hostnames, MCP endpoints and desktop launcher names are retained for compatibility in this transition. Install from `github:rwrife/sshell` until the repository is renamed.
+
 ---
 
-### Why `sshell`?
+### Why Vesyx?
 
 - **Instant & Daemonless**: Boots a real Linux 7.x kernel over WebAssembly (`unkernel`) in `< 1s` on macOS, Windows, and Linux — no Docker, VMs, or root privileges.
 - **Copy-on-Write by Default**: Mounts your working directory through an in-memory `OverlayFs`. Run untrusted scripts, AI agents, or risky commands freely; inspect unified diffs and save to disk only when ready.
 - **Granular Isolation**: Mount the current folder, a custom folder, or nothing at all (`--no-mount`), and choose between full networking (`--net=full`, the default), host-only loopback (`--net=local`), or no networking (`--net=none`).
-- **Private Multi-VM Networks**: Run several VMs from one manifest (`sshell network up`) on named private networks with directional connection rules, per-VM ingress/egress endpoint allowlists, and explicit host publishing.
+- **Private Multi-VM Networks**: Run several VMs from one manifest (`vesyx network up`) on named private networks with directional connection rules, per-VM ingress/egress endpoint allowlists, and explicit host publishing.
 - **Sandboxed Desktop Apps & MCP**: Ship native-feeling desktop apps whose backend runs inside the isolated Linux VM (with a built-in `SShell Notes` demo) and attach external AI agents over local MCP.
 
 For multi-VM networking, see the [networking setup and maintenance guide](docs/networking-guide.md)
@@ -38,9 +40,9 @@ and the [networking design](docs/networking-design.md).
 
 Requires **Node.js 24+** (`node -v`). Copy and paste each step below on macOS, Windows, or Linux:
 
-**No manual setup required:** install `sshell`, then run it. The Linux image downloads and caches automatically on first launch; you do not need to run `sshell setup`.
+**No manual setup required:** install `vesyx`, then run it. The Linux image downloads and caches automatically on first launch; you do not need to run `vesyx setup`.
 
-### 1. Install `sshell`
+### 1. Install `vesyx`
 
 ```sh
 npm install -g github:rwrife/sshell
@@ -49,27 +51,27 @@ npm install -g github:rwrife/sshell
 ### 2. Start a secure shell
 
 ```sh
-sshell
+vesyx
 ```
 
 The first launch downloads the selected Linux image before starting your shell. This one-time host download requires internet access even with `--net=none`; that flag keeps the guest offline, not the host download. Later launches reuse the cached image and can run offline.
 
-To prepare for offline use ahead of time, optionally run `sshell setup` (or `sshell setup --distro debian` for Debian). No demo desktop apps are installed automatically.
+To prepare for offline use ahead of time, optionally run `vesyx setup` (or `vesyx setup --distro debian` for Debian). No demo desktop apps are installed automatically.
 
 You are now inside an isolated Linux shell with your current folder mounted at `/work` in memory.
 
-> **Networking is wide open by default.** The VM can reach the internet, your LAN, and services on your machine's loopback (via `10.0.2.2`), and sshell prints a warning on launch to remind you. Use `--net=local` or `--no-net` to restrict it, pass `--net` to acknowledge full networking and hide the warning, or set `SSHELL_NO_NET_WARNING=1`.
+> **Networking is wide open by default.** The VM can reach the internet, your LAN, and services on your machine's loopback (via `10.0.2.2`), and vesyx prints a warning on launch to remind you. Use `--net=local` or `--no-net` to restrict it, pass `--net` to acknowledge full networking and hide the warning, or set `SSHELL_NO_NET_WARNING=1`.
 
 ### 3. Make a test edit and exit
 
-Inside the `sshell` prompt:
+Inside the `vesyx` prompt:
 
 ```sh
 echo "hello from Linux" > demo.txt
 exit
 ```
 
-On exit, `sshell` lists every change and asks before writing anything to your disk:
+On exit, `vesyx` lists every change and asks before writing anything to your disk:
 
 ```text
 Session changes:
@@ -87,22 +89,22 @@ Type `d` to inspect the diff, `y` to write changes to disk, or press **Enter** (
 Leave a VM running independently of your terminal, optionally give it a name, and reconnect to its **same console** later:
 
 ```sh
-sshell -d --name dev --preset node        # named, detached VM
-sshell vm start --no-mount               # detached VM with a generated vm-<id> name
-sshell --name scratch                    # start managed VM and attach immediately
-sshell vm list                           # all managed instances and observed states
-sshell vm status dev                     # JSON state, resources, forwards and pending changes
-sshell vm attach dev                     # reconnect; Ctrl+] detaches without stopping
-sshell vm exec dev -- node --version      # separate command in the same VM
-sshell vm logs dev                       # last 256 KiB of live console output
-sshell vm diff dev                       # review mounted-file changes
-sshell vm commit dev                     # explicitly save mounted-file changes to the host
-sshell vm stop dev                       # refuses if mounted-file changes are pending
-sshell vm stop dev --discard             # explicitly stop and discard pending changes
-sshell vm rm dev                         # remove a stopped/failed instance record and logs
+vesyx -d --name dev --preset node        # named, detached VM
+vesyx vm start --no-mount               # detached VM with a generated vm-<id> name
+vesyx --name scratch                    # start managed VM and attach immediately
+vesyx vm list                           # all managed instances and observed states
+vesyx vm status dev                     # JSON state, resources, forwards and pending changes
+vesyx vm attach dev                     # reconnect; Ctrl+] detaches without stopping
+vesyx vm exec dev -- node --version      # separate command in the same VM
+vesyx vm logs dev                       # last 256 KiB of live console output
+vesyx vm diff dev                       # review mounted-file changes
+vesyx vm commit dev                     # explicitly save mounted-file changes to the host
+vesyx vm stop dev                       # refuses if mounted-file changes are pending
+vesyx vm stop dev --discard             # explicitly stop and discard pending changes
+vesyx vm rm dev                         # remove a stopped/failed instance record and logs
 ```
 
-`vm start` accepts the same distro, preset, environment, CPU, RAM, mount, networking, cache and port-forward flags as an ordinary shell. Names use 1–63 lowercase letters, digits, `_` or `-`, starting with a letter or digit. Existing names are never silently reused. Plain `sshell` remains ephemeral and retains its existing exit/commit prompt.
+`vm start` accepts the same distro, preset, environment, CPU, RAM, mount, networking, cache and port-forward flags as an ordinary shell. Names use 1–63 lowercase letters, digits, `_` or `-`, starting with a letter or digit. Existing names are never silently reused. Plain `vesyx` remains ephemeral and retains its existing exit/commit prompt.
 
 Each instance has its own detached supervisor, private registry directory and authenticated loopback control server. Closing the terminal, losing a console connection, or pressing **Ctrl+]** does not stop the VM. Only one console client can attach at a time; terminal resizing and a bounded output replay are supported. Exiting the guest shell ends that console, **not** the VM: `vm exec`, `diff`, `commit` and `stop` remain available. Use a new instance for a new interactive console.
 
@@ -117,16 +119,16 @@ Records and startup diagnostics live in `~/.sshell/instances/<name>/` (override 
 Pass `--preset <name>` to automatically configure the recommended Linux distro, networking, allowlisted API key forwarding, and tool installation inside the ephemeral VM before dropping you into `/work`. Your host disk stays Copy-on-Write protected the entire time.
 
 ```sh
-sshell presets                    # list all built-in presets & aliases
+vesyx presets                    # list all built-in presets & aliases
 
-sshell --preset claude            # Anthropic Claude Code + git
-sshell --preset codex             # OpenAI Codex CLI (@openai/codex)
-sshell --preset copilot           # GitHub CLI (gh) + GitHub Copilot CLI
-sshell --preset antigravity       # Google Antigravity / Gemini CLI
-sshell --preset opencode          # OpenCode CLI
-sshell --preset powershell        # Microsoft PowerShell 7 (drops straight into pwsh)
-sshell --preset node,python       # combine multiple presets in one VM
-sshell --preset claude --env MY_CUSTOM_VAR=1
+vesyx --preset claude            # Anthropic Claude Code + git
+vesyx --preset codex             # OpenAI Codex CLI (@openai/codex)
+vesyx --preset copilot           # GitHub CLI (gh) + GitHub Copilot CLI
+vesyx --preset antigravity       # Google Antigravity / Gemini CLI
+vesyx --preset opencode          # OpenCode CLI
+vesyx --preset powershell        # Microsoft PowerShell 7 (drops straight into pwsh)
+vesyx --preset node,python       # combine multiple presets in one VM
+vesyx --preset claude --env MY_CUSTOM_VAR=1
 ```
 
 | Preset | Aliases | Auto-Installed Utilities | Defaults | Forwarded Host Env |
@@ -147,30 +149,30 @@ sshell --preset claude --env MY_CUSTOM_VAR=1
 
 Preset installations are cached automatically as content-addressed sparse ext4 layers under `~/.cache/sshell/layers/v<unkernel>/<distro>/` (override with `SSHELL_CACHE_DIR`):
 
-- **Separate caches per distro**: Layers for `alpine` and `debian` are hashed and stored independently, so `sshell --preset claude` (Alpine) and `sshell --preset claude --distro debian` never collide.
+- **Separate caches per distro**: Layers for `alpine` and `debian` are hashed and stored independently, so `vesyx --preset claude` (Alpine) and `vesyx --preset claude --distro debian` never collide.
 - **Shared base layers across presets**: Common foundation steps (such as `git/curl` and the `Node.js` runtime) are chained and reused across presets (`codex`, `copilot`, `antigravity`, or combined `--preset node,python`) via instant zero-copy CoW clones (`COPYFILE_FICLONE`).
-- **Safe concurrent launches & offline reuse**: Every subsequent session attaches the cached leaf layer **read-only** with an ephemeral in-memory Copy-on-Write disk overlay (`snapshot: true`). You can run multiple instances of `sshell --preset claude` concurrently with instant startup and zero redownloads — or even offline (`sshell --preset claude --net=none`) once cached.
+- **Safe concurrent launches & offline reuse**: Every subsequent session attaches the cached leaf layer **read-only** with an ephemeral in-memory Copy-on-Write disk overlay (`snapshot: true`). You can run multiple instances of `vesyx --preset claude` concurrently with instant startup and zero redownloads — or even offline (`vesyx --preset claude --net=none`) once cached.
 - **Clean builds**: Layers are always built in an isolated builder VM with no host `/work` directory mounted and no runtime API keys forwarded.
 
 ```sh
-sshell cache list                       # inspect cached layers & sparse disk usage per distro
-sshell cache list --distro debian       # inspect only Debian layers
-sshell cache clear                      # delete all cached layers
-sshell cache clear --distro alpine      # delete only Alpine layers
-sshell --preset claude --rebuild-cache  # force rebuild layers (e.g. pull latest CLI version)
-sshell --preset claude --no-cache       # bypass cache and install freshly in RAM
+vesyx cache list                       # inspect cached layers & sparse disk usage per distro
+vesyx cache list --distro debian       # inspect only Debian layers
+vesyx cache clear                      # delete all cached layers
+vesyx cache clear --distro alpine      # delete only Alpine layers
+vesyx --preset claude --rebuild-cache  # force rebuild layers (e.g. pull latest CLI version)
+vesyx --preset claude --no-cache       # bypass cache and install freshly in RAM
 ```
 
 ---
 
 ## 📝 Demo App: SShell Notes
 
-**SShell Notes** is an optional, separate demo application built on top of `sshell` to showcase a native-feeling desktop app running entirely inside an offline Linux VM.
+**SShell Notes** is an optional, separate demo application built on top of `vesyx` to showcase a native-feeling desktop app running entirely inside an offline Linux VM.
 
 ### Install the Demo Desktop App
 
 ```sh
-sshell app notes install
+vesyx app notes install
 # (or from a local checkout: `npm run setup:notes`)
 ```
 
@@ -182,8 +184,8 @@ This creates a double-clickable desktop app icon with **zero Terminal window**:
 ### Try It Out
 
 - **Desktop icon**: Double-click **SShell Notes** (defaults to `~/Documents/SShell Notes` with a starter `Welcome.md`).
-- **From any folder**: Run `sshell notes` (or `sshell notes --workdir ./docs`) to edit `.md` files in that directory.
-- **PWA / Browser mode**: Run `sshell notes --browser` (supports Safari **File → Add to Dock** and Chrome/Edge **Install App**).
+- **From any folder**: Run `vesyx notes` (or `vesyx notes --workdir ./docs`) to edit `.md` files in that directory.
+- **PWA / Browser mode**: Run `vesyx notes --browser` (supports Safari **File → Add to Dock** and Chrome/Edge **Install App**).
 - **Inside the app**:
   - Create/edit `.md` notes in VM memory with live Markdown split preview and Linux `grep` search.
   - Click **`Save to Disk`** (`Cmd/Ctrl + Shift + S`) or the **`N uncommitted`** pill to inspect unified diffs, selectively commit, or revert changes.
@@ -193,10 +195,10 @@ This creates a double-clickable desktop app icon with **zero Terminal window**:
 ### Uninstall the Demo App
 
 ```sh
-sshell app notes uninstall
+vesyx app notes uninstall
 ```
 
-Removes only the desktop launcher/icon — `sshell` and your notes folder are untouched.
+Removes only the desktop launcher/icon — `vesyx` and your notes folder are untouched.
 
 ---
 
@@ -207,12 +209,12 @@ VM session, and default workspace (`~/Documents/SShell Explorer`). It shares the
 Notes app's theme, sidebar, Linux shell, MCP connection, and change-review drawer.
 
 ```sh
-sshell app explorer install          # macOS .app, Windows shortcuts, Linux .desktop + icon
-sshell explorer                     # browse the current directory
-sshell explorer --workdir ./files    # browse a chosen folder
-sshell explorer --desktop           # use the default demo workspace
-sshell explorer --browser           # browser / PWA mode
-sshell app explorer uninstall       # remove only the launcher; keep all files
+vesyx app explorer install          # macOS .app, Windows shortcuts, Linux .desktop + icon
+vesyx explorer                     # browse the current directory
+vesyx explorer --workdir ./files    # browse a chosen folder
+vesyx explorer --desktop           # use the default demo workspace
+vesyx explorer --browser           # browser / PWA mode
+vesyx app explorer uninstall       # remove only the launcher; keep all files
 ```
 
 From a checkout, use `npm run setup:explorer` or `npm run explorer`.
@@ -238,11 +240,11 @@ demo isn't running, drag the installed `SShell Explorer.app` to the Dock.
 
 ## 🤖 Connect AI Agents (Local MCP)
 
-External MCP clients (**Claude Desktop, Cursor, Antigravity, Codex**, etc.) can execute commands and read/write files inside either a **live running `SShell Notes` / `sshell serve` VM** or a **standalone ephemeral VM**.
+External MCP clients (**Claude Desktop, Cursor, Antigravity, Codex**, etc.) can execute commands and read/write files inside either a **live running `SShell Notes` / `vesyx serve` VM** or a **standalone ephemeral VM**.
 
 ### Attach to a Live Running Session
 
-Every running `SShell Notes`, `SShell Explorer`, or `sshell serve` instance serves a Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (`0600`). Add this to your MCP client config (or click **`Agent (MCP)`** in either app):
+Every running `SShell Notes`, `SShell Explorer`, or `vesyx serve` instance serves a Streamable HTTP MCP endpoint (`POST /__sshell/mcp`) and registers itself in `~/.sshell/session.json` (`0600`). Add this to your MCP client config (or click **`Agent (MCP)`** in either app):
 
 ```json
 {
@@ -270,13 +272,13 @@ Edits made by the external agent appear **live** inside your open app window (in
 }
 ```
 
-Run `sshell mcp --print-config` anytime to print ready-to-paste JSON for your current setup.
+Run `vesyx mcp --print-config` anytime to print ready-to-paste JSON for your current setup.
 
 ---
 
-## 🧩 Building Apps on `sshell`
+## 🧩 Building Apps on `vesyx`
 
-Any desktop or agent-assisted app can be built on `sshell` using the exported TypeScript SDK.
+Any desktop or agent-assisted app can be built on `vesyx` using the exported TypeScript SDK.
 
 For an end-to-end walkthrough, read the **[Developer Guide](docs/developer-guide.md)**:
 automated jobs, offline web hosting, native-feeling notepad and Explorer-style
@@ -301,7 +303,7 @@ apps, review/save workflows, MCP integration, packaging, and troubleshooting.
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-### 1. Add `sshell` and Boot Your Sandboxed App
+### 1. Add `vesyx` and Boot Your Sandboxed App
 
 ```sh
 npm install github:rwrife/sshell
@@ -314,7 +316,7 @@ import {
   SandboxSession,
   openNativeAppWindow,
   startControlServer,
-} from "sshell";
+} from "vesyx";
 
 const GUEST_PORT = 8080;
 
@@ -373,7 +375,7 @@ Use `installDesktopApp()` from `"sshell"` to create a macOS `.app` bundle, Windo
 
 ```ts
 import path from "node:path";
-import { installDesktopApp } from "sshell";
+import { installDesktopApp } from "vesyx";
 
 await installDesktopApp({
   id: "my-sandbox-app",
@@ -400,31 +402,31 @@ SDK sessions default to `netMode: "none"`, so guest processes cannot directly re
 
 ```sh
 # Pre-cache Debian 13 (~78 MB) in addition to the default Alpine image (~4 MB)
-sshell setup --distro debian
+vesyx setup --distro debian
 
 # Mount a different folder at /work (CoW)
-sshell --mount ~/projects/my-app
+vesyx --mount ~/projects/my-app
 
 # Full filesystem isolation (mounts nothing from the host)
-sshell --no-mount
+vesyx --no-mount
 
 # Allow host-machine loopback only (10.0.2.2 / host.sshell.local), blocking all internet & external DNS
-sshell --net=local
+vesyx --net=local
 
 # No network interface at all (fully offline)
-sshell --no-net
+vesyx --no-net
 
 # Full networking (the default) without the launch warning
-sshell --net
+vesyx --net
 
 # Run several VMs on private networks from a manifest (see docs/networking-guide.md)
-sshell network up examples/networks/web-db.network.json
+vesyx network up examples/networks/web-db.network.json
 
 # Run a single command and review the diff on exit
-sshell -- sh -c "echo 'hello from Linux' > demo.txt"
+vesyx -- sh -c "echo 'hello from Linux' > demo.txt"
 
 # Allocate custom virtual CPU cores (1–16) and RAM (64m–4g)
-sshell --cpus 4 --memory 3g
+vesyx --cpus 4 --memory 3g
 ```
 
 ### Alternative Install Options
@@ -456,13 +458,13 @@ npm install -g github:rwrife/sshell#v0.1.0
 | **Full** *(default)* | *(none)* / `--net=full` / `--net` | Wide-open outbound access via host sockets (internet, LAN, host loopback via `10.0.2.2`). Without an explicit `--net`, a warning is printed on launch |
 | **Host loopback only** | `--net=local` / `--net local` | Reaches host `127.0.0.1` via `10.0.2.2` (`host.sshell.local` / `host.docker.internal`); all external IPs & external DNS blocked |
 | **Offline** | `--net=none` / `--no-net` | No `eth0` interface at all |
-| **Managed private networks** | `sshell network up <manifest>` | Multiple VMs on named networks with per-VM allowlists ([guide](docs/networking-guide.md)) |
+| **Managed private networks** | `vesyx network up <manifest>` | Multiple VMs on named networks with per-VM allowlists ([guide](docs/networking-guide.md)) |
 
-> `sshell app notes` and SDK sessions (`SandboxSession.start`) stay offline (`none`) unless networking is requested explicitly.
+> `vesyx app notes` and SDK sessions (`SandboxSession.start`) stay offline (`none`) unless networking is requested explicitly.
 
 #### Other Flags
 
-- `--preset <name>` — Premade launch config with auto-installed tools (repeatable or comma-separated; run `sshell presets` to list)
+- `--preset <name>` — Premade launch config with auto-installed tools (repeatable or comma-separated; run `vesyx presets` to list)
 - `--list-presets` — Print all available premade launch presets and exit
 - `--no-cache` — Disable preset layer caching (install freshly in RAM without reading or writing cache)
 - `--rebuild-cache` / `--refresh-cache` — Force rebuild cached preset layers for the selected distro
@@ -475,12 +477,12 @@ npm install -g github:rwrife/sshell#v0.1.0
 - `--auto-discard` — Exit immediately without prompting, discarding all changes
 - `-- <command...>` — Run a non-interactive or TTY command instead of `/bin/sh`
 
-### MCP Tools & Local Control Server (`sshell serve`)
+### MCP Tools & Local Control Server (`vesyx serve`)
 
 Start a headless warm sandbox for native host apps:
 
 ```sh
-sshell serve --mount ./my-project --port 4400
+vesyx serve --mount ./my-project --port 4400
 ```
 
 | MCP Tool | Control HTTP Endpoint (`/__sshell/*`) | Description |
@@ -502,12 +504,12 @@ sshell serve --mount ./my-project --port 4400
 
 ```sh
 git clone https://github.com/rwrife/sshell.git
-cd sshell
+cd vesyx
 npm install
 npm run typecheck     # TypeScript strict check
 npm run compile       # Compile ESM + type declarations to dist/ (commit dist/ when changing src/)
 npm test              # Run unit + live Alpine VM integration tests
-npm link              # Link local `sshell` CLI globally
+npm link              # Link local `vesyx` CLI globally
 npm run setup         # Optional: pre-cache Alpine VM for offline use (otherwise automatic on first launch)
 npm run setup:notes   # Install the optional SShell Notes demo desktop app
 npm run sea:blob      # Bundle dist/bundle.cjs + dist/sea-prep.blob for Node SEA
