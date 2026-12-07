@@ -1,7 +1,7 @@
 {
-  "name": "sshell",
+  "name": "vesyx",
   "version": "0.1.0",
-  "description": "Cross-Platform Ephemeral Secure Shell — zero-dependency isolated Linux shell over WebAssembly with Copy-on-Write filesystem, explicit commit workflow, and sandboxed desktop app SDK",
+  "description": "Vesyx — instant, isolated Linux execution over WebAssembly with copy-on-write filesystem and sandboxed application SDK",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -12,6 +12,8 @@
     }
   },
   "bin": {
+    "vesyx": "./dist/cli.js",
+    "ves": "./dist/cli.js",
     "sshell": "./dist/cli.js"
   },
   "files": [
