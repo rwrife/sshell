@@ -1,3 +1,5 @@
+![Vesyx — Instant Linux. Isolated execution.](assets/hero.png)
+
 <h1 align="center">Vesyx</h1>
 <p align="center"><strong>Instant Linux. Isolated execution.</strong></p>
 
