@@ -35,7 +35,7 @@ exactly what changed and choose whether to keep it.
 
 ## ⚡ Quick start
 
-Vesyx (formerly `sshell`) supports `vesyx`, `ves`, and the legacy `sshell` command. Existing runtime data, cache paths, desktop launchers, environment variables, and MCP/HTTP endpoints remain compatible. The repository retains its existing install URL during the transition.
+Vesyx (formerly `sshell`) supports `vesyx` and its short alias `ves`. Existing runtime data, cache paths, desktop launchers, environment variables, and MCP/HTTP endpoints remain compatible. Update scripts and MCP executable references from `sshell` to `vesyx`. The repository retains its existing install URL during the transition.
 
 Requires **Node.js 24+** (`node -v`).
 
