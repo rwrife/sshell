@@ -58,7 +58,7 @@ export interface ServiceDef {
     memory?: string | number;
     env: Record<string, string>;
     egress: EgressMode;
-    /** Host loopback TCP ports this service may reach via host.sshell.internal / 10.0.2.2. */
+    /** Host loopback TCP ports this service may reach via host.vesyx.internal / 10.0.2.2. */
     hostServices: number[];
     publish: PublishSpec[];
     access: AccessPolicy;
@@ -82,7 +82,7 @@ export interface Cidr {
 export declare function parseCidr(raw: string): Cidr;
 export declare function cidrContains(cidr: Cidr, ip: string): boolean;
 /**
- * Parse and strictly validate a network manifest (`sshell.network.json`).
+ * Parse and strictly validate a network manifest (`vesyx.network.json`).
  * Unknown fields, dangling references, and ambiguous rules are rejected
  * before any VM boots.
  */

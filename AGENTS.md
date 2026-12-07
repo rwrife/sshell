@@ -10,7 +10,7 @@ document the override and its reason.
 
 CI runs the full suite on **Windows, macOS, and Linux**. Tests must not depend on
 host POSIX tools: never spawn `/bin/sh`, `bash`, or other Unix binaries on the
-host. Run shell logic inside a guest VM (`SandboxSession.exec`, `sshell vm exec`)
+host. Run shell logic inside a guest VM (`SandboxSession.exec`, `vesyx vm exec`)
 instead. `test/portability.test.ts` enforces this. Before reporting a change as
 done, confirm the PR's Windows CI job passes, not just local runs.
 

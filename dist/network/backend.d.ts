@@ -1,6 +1,6 @@
 import { type KernelInstance, type NetBackend, type NetConnection, type NetConnectionEvents } from "unkernel";
 import type { NetworkPolicy } from "./policy.js";
-/** A decision the data plane made, for logging and `sshell network up` output. */
+/** A decision the data plane made, for logging and `vesyx network up` output. */
 export interface FlowEvent {
     source: string;
     kind: "connect" | "lookup" | "udp";

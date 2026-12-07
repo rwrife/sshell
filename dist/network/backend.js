@@ -1,6 +1,6 @@
 import { directBackend, } from "unkernel";
 function refused(reason) {
-    return Object.assign(new Error(`connection refused by sshell network policy: ${reason}`), {
+    return Object.assign(new Error(`connection refused by vesyx network policy: ${reason}`), {
         code: "ECONNREFUSED",
     });
 }

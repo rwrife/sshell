@@ -55,9 +55,9 @@ describe("managed VM registry and real detached lifecycle", () => {
   });
 
   beforeEach(async () => {
-    dir = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-instances-"));
-    previousRoot = process.env.SSHELL_INSTANCE_DIR;
-    process.env.SSHELL_INSTANCE_DIR = path.join(dir, "instances");
+    dir = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-instances-"));
+    previousRoot = process.env.VESYX_INSTANCE_DIR;
+    process.env.VESYX_INSTANCE_DIR = path.join(dir, "instances");
   });
 
   afterEach(async () => {
@@ -66,8 +66,8 @@ describe("managed VM registry and real detached lifecycle", () => {
         if (record.state === "running") await cli("vm", "stop", record.name, "--discard");
       }
     } finally {
-      if (previousRoot === undefined) delete process.env.SSHELL_INSTANCE_DIR;
-      else process.env.SSHELL_INSTANCE_DIR = previousRoot;
+      if (previousRoot === undefined) delete process.env.VESYX_INSTANCE_DIR;
+      else process.env.VESYX_INSTANCE_DIR = previousRoot;
       await fsp.rm(dir, { recursive: true, force: true });
     }
   });
@@ -103,8 +103,8 @@ describe("managed VM registry and real detached lifecycle", () => {
     await expect(cli("vm", "rm", "dev")).rejects.toThrow();
 
     const connect = (token = record.token!, headers: Record<string, string> = {}): Promise<Duplex> => new Promise((resolve, reject) => {
-      const req = http.request(`${record.url}/__sshell/console`, {
-        headers: { Authorization: `Bearer ${token}`, Connection: "Upgrade", Upgrade: "sshell-console", ...headers },
+      const req = http.request(`${record.url}/__vesyx/console`, {
+        headers: { Authorization: `Bearer ${token}`, Connection: "Upgrade", Upgrade: "vesyx-console", ...headers },
       });
       req.once("upgrade", (_res, socket) => resolve(socket));
       req.once("response", (res) => { res.resume(); reject(new Error(String(res.statusCode))); });
@@ -117,7 +117,7 @@ describe("managed VM registry and real detached lifecycle", () => {
       expect(check()).toBe(true);
     };
     await expect(connect("wrong-token")).rejects.toThrow("401");
-    await expect(connect("wrong-token", { Cookie: "sshell_token=%" })).rejects.toThrow("400");
+    await expect(connect("wrong-token", { Cookie: "vesyx_token=%" })).rejects.toThrow("400");
     let socket = await connect();
     let output = "";
     socket.on("data", (chunk: Buffer) => { output += chunk.toString(); });

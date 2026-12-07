@@ -80,10 +80,10 @@ export interface ResolvedPresetLayer {
 }
 /**
  * Default host directory for distro-scoped preset layer images:
- *   $SSHELL_LAYER_CACHE_DIR
- *   or $SSHELL_CACHE_DIR/layers
- *   or $XDG_CACHE_HOME/sshell/layers
- *   or ~/.cache/sshell/layers
+ *   $VESYX_LAYER_CACHE_DIR
+ *   or $VESYX_CACHE_DIR/layers
+ *   or $XDG_CACHE_HOME/vesyx/layers
+ *   or ~/.cache/vesyx/layers
  */
 export declare function defaultLayerCacheDir(): string;
 /**

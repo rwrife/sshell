@@ -49,7 +49,7 @@ export class InstanceConsole {
       return;
     }
     this.client = socket;
-    socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sshell-console\r\n\r\n");
+    socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: vesyx-console\r\n\r\n");
     socket.write(this.tail);
     let pending = "";
     let writes = Promise.resolve();
@@ -97,8 +97,8 @@ export class InstanceConsole {
 
 export async function attachConsole(record: { url: string; token: string }): Promise<number> {
   return new Promise<number>((resolve, reject) => {
-    const req = http.request(`${record.url}/__sshell/console`, {
-      headers: { Authorization: `Bearer ${record.token}`, Connection: "Upgrade", Upgrade: "sshell-console" },
+    const req = http.request(`${record.url}/__vesyx/console`, {
+      headers: { Authorization: `Bearer ${record.token}`, Connection: "Upgrade", Upgrade: "vesyx-console" },
     });
     req.setTimeout(5000, () => req.destroy(new Error("Console connection timed out")));
     req.once("error", reject);

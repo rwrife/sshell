@@ -13,7 +13,7 @@ export interface LaunchPreset {
     aliases: string[];
     /** Human-readable label */
     title: string;
-    /** Concise summary displayed by `sshell presets` */
+    /** Concise summary displayed by `vesyx presets` */
     description: string;
     /** Recommended Linux distro (applied unless user explicitly passes --distro) */
     defaultDistro: DistroName;
@@ -59,6 +59,6 @@ export declare function applyPresetsToSession(session: SandboxSession, presets: 
     log?: (msg: string) => void;
 }): Promise<void>;
 /**
- * Format a readable table of all built-in presets for `sshell presets`.
+ * Format a readable table of all built-in presets for `vesyx presets`.
  */
 export declare function formatPresetsList(): string;

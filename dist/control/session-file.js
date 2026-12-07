@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 export function getSessionFilePath(baseDir) {
-    const dir = baseDir ?? path.join(os.homedir(), ".sshell");
+    const dir = baseDir ?? path.join(os.homedir(), ".vesyx");
     return path.join(dir, "session.json");
 }
 function isPidAlive(pid) {
@@ -19,9 +19,9 @@ function isPidAlive(pid) {
     }
 }
 /**
- * Record the currently running sshell desktop app / control server in an
- * owner-only file (`~/.sshell/session.json`, mode 0600) so external local MCP
- * clients (`sshell mcp`) can auto-discover and attach to the live sandbox VM.
+ * Record the currently running vesyx desktop app / control server in an
+ * owner-only file (`~/.vesyx/session.json`, mode 0600) so external local MCP
+ * clients (`vesyx mcp`) can auto-discover and attach to the live sandbox VM.
  */
 export async function writeActiveSession(record, baseDir) {
     const filePath = getSessionFilePath(baseDir);
@@ -65,7 +65,7 @@ export async function readActiveSession(baseDir) {
     }
 }
 /**
- * Remove `~/.sshell/session.json` only if it still points to `ownerPid`.
+ * Remove `~/.vesyx/session.json` only if it still points to `ownerPid`.
  */
 export async function clearActiveSession(ownerPid = process.pid, baseDir) {
     const filePath = getSessionFilePath(baseDir);

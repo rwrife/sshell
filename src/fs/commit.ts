@@ -195,7 +195,7 @@ export async function atomicWriteFile(
   const dir = path.dirname(targetPath);
   await fsp.mkdir(dir, { recursive: true });
 
-  const tmpName = `.sshell-tmp-${crypto.randomBytes(8).toString("hex")}`;
+  const tmpName = `.vesyx-tmp-${crypto.randomBytes(8).toString("hex")}`;
   const tmpPath = path.join(dir, tmpName);
 
   try {
@@ -230,7 +230,7 @@ async function atomicWriteSymlink(
     return;
   }
 
-  const tmpName = `.sshell-tmp-${crypto.randomBytes(8).toString("hex")}`;
+  const tmpName = `.vesyx-tmp-${crypto.randomBytes(8).toString("hex")}`;
   const tmpPath = path.join(dir, tmpName);
   try {
     await fsp.symlink(symlinkTarget, tmpPath);

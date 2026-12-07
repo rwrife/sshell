@@ -4,8 +4,8 @@
 
 Support multiple optionally named Linux VM instances that outlive their launching
 terminal, retain their interactive console across detach/attach, expose live state,
-and preserve sshell's explicit host-filesystem commit boundary. Keep ordinary
-`sshell`, Notes, `serve`, preset layers and MCP discovery behavior unchanged.
+and preserve vesyx's explicit host-filesystem commit boundary. Keep ordinary
+`vesyx`, Notes, `serve`, preset layers and MCP discovery behavior unchanged.
 
 This is process-lifetime persistence, not disk-backed VM snapshots. Stopping or
 losing the supervisor destroys guest RAM and uncommitted filesystem changes.

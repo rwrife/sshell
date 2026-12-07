@@ -12,23 +12,23 @@ import { getBundledDataDiskTemplate, SandboxSession, } from "../backend/session.
 const LAYER_SCHEMA_VERSION = 1;
 /**
  * Default host directory for distro-scoped preset layer images:
- *   $SSHELL_LAYER_CACHE_DIR
- *   or $SSHELL_CACHE_DIR/layers
- *   or $XDG_CACHE_HOME/sshell/layers
- *   or ~/.cache/sshell/layers
+ *   $VESYX_LAYER_CACHE_DIR
+ *   or $VESYX_CACHE_DIR/layers
+ *   or $XDG_CACHE_HOME/vesyx/layers
+ *   or ~/.cache/vesyx/layers
  */
 export function defaultLayerCacheDir() {
-    if (process.env.SSHELL_LAYER_CACHE_DIR) {
-        return path.resolve(process.env.SSHELL_LAYER_CACHE_DIR);
+    if (process.env.VESYX_LAYER_CACHE_DIR) {
+        return path.resolve(process.env.VESYX_LAYER_CACHE_DIR);
     }
-    if (process.env.SSHELL_CACHE_DIR) {
-        return path.resolve(process.env.SSHELL_CACHE_DIR, "layers");
+    if (process.env.VESYX_CACHE_DIR) {
+        return path.resolve(process.env.VESYX_CACHE_DIR, "layers");
     }
     const xdg = process.env.XDG_CACHE_HOME;
     if (xdg) {
-        return path.join(xdg, "sshell", "layers");
+        return path.join(xdg, "vesyx", "layers");
     }
-    return path.join(os.homedir(), ".cache", "sshell", "layers");
+    return path.join(os.homedir(), ".cache", "vesyx", "layers");
 }
 function normalizeBuildEnv(env) {
     if (!env)
@@ -535,7 +535,7 @@ export function formatBytes(bytes) {
 export function formatLayerCacheList(layers, cacheDir = defaultLayerCacheDir()) {
     if (layers.length === 0) {
         return (`No cached preset layers found in ${cacheDir}.\n` +
-            `Layers are cached automatically when you run \`sshell --preset <name>\`.\n`);
+            `Layers are cached automatically when you run \`vesyx --preset <name>\`.\n`);
     }
     const byDistro = new Map();
     let totalDisk = 0;
@@ -560,7 +560,7 @@ export function formatLayerCacheList(layers, cacheDir = defaultLayerCacheDir()) 
         }
         lines.push("");
     }
-    lines.push(`Total: ${layers.length} layer${layers.length === 1 ? "" : "s"}, ${formatBytes(totalDisk)} on disk (sparse ext4 images).`, "Run `sshell cache clear` (or `sshell cache clear --distro alpine`) to reclaim space.");
+    lines.push(`Total: ${layers.length} layer${layers.length === 1 ? "" : "s"}, ${formatBytes(totalDisk)} on disk (sparse ext4 images).`, "Run `vesyx cache clear` (or `vesyx cache clear --distro alpine`) to reclaim space.");
     return `${lines.join("\n")}\n`;
 }
 //# sourceMappingURL=layer-cache.js.map

@@ -12,14 +12,14 @@ export const DEFAULT_EXPLORER_HOST_PORT = 4322;
 
 const definition = {
   id: "explorer",
-  title: "SShell Explorer",
+  title: "Vesyx Explorer",
   defaultPort: DEFAULT_EXPLORER_HOST_PORT,
   handler: NOTES_GUEST_HANDLER_SH.replace("# ---- Routes ----", EXPLORER_GUEST_ROUTES_SH),
   html: EXPLORER_APP_HTML,
 };
 
 export async function ensureDefaultExplorerDir(): Promise<string> {
-  const dir = path.join(os.homedir(), "Documents", "SShell Explorer");
+  const dir = path.join(os.homedir(), "Documents", "Vesyx Explorer");
   await fsp.mkdir(dir, { recursive: true });
   return dir;
 }

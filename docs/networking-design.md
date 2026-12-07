@@ -70,11 +70,11 @@ managed backend is only installed by `NetworkGroup` via the new
 - Service `i` (manifest order) gets `10.89.0.(10+i)`. Addresses are deterministic
   but are a convenience, not an identity. The backend knows the source because
   each VM has a dedicated backend instance.
-- The resolver answers `svc`, `svc.<net>`, `svc.sshell.internal` and
-  `svc.<net>.sshell.internal` only when the requester and the target share a
+- The resolver answers `svc`, `svc.<net>`, `svc.vesyx.internal` and
+  `svc.<net>.vesyx.internal` only when the requester and the target share a
   network. Otherwise it returns NXDOMAIN, so the existence of non-shared services
   is not disclosed.
-- `host.sshell.internal`, `host.sshell.local`, `host.docker.internal` and
+- `host.vesyx.internal`, `host.vesyx.local`, `host.docker.internal` and
   `10.0.2.2` mean the host.
 
 ## Policy evaluation (`src/network/policy.ts`)

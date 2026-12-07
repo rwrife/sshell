@@ -52,8 +52,8 @@ function sendJson(res, status, payload) {
 /**
  * Start a localhost-only Host Control & App Proxy server.
  *
- * - Control endpoints under `/__sshell/*` require the per-session secret token
- *   (via Bearer header, `X-SShell-Token`, query `?token=`, or SameSite=Strict cookie).
+ * - Control endpoints under `/__vesyx/*` require the per-session secret token
+ *   (via Bearer header, `X-Vesyx-Token`, query `?token=`, or SameSite=Strict cookie).
  * - When `guestPort` is set, all other routes are proxied straight into the
  *   isolated Linux guest over `vsock` (`vm.fetch`) with zero host network required.
  */
@@ -88,7 +88,7 @@ export async function startControlServer(options) {
             if (timingSafeEqualStr(authHeader.slice(7).trim(), token))
                 return true;
         }
-        const tokenHeader = req.headers["x-sshell-token"];
+        const tokenHeader = req.headers["x-vesyx-token"];
         if (typeof tokenHeader === "string" &&
             timingSafeEqualStr(tokenHeader.trim(), token)) {
             return true;
@@ -98,7 +98,7 @@ export async function startControlServer(options) {
             return true;
         }
         const cookies = parseCookies(req.headers.cookie);
-        if (cookies.sshell_token && timingSafeEqualStr(cookies.sshell_token, token)) {
+        if (cookies.vesyx_token && timingSafeEqualStr(cookies.vesyx_token, token)) {
             return true;
         }
         return false;
@@ -110,14 +110,14 @@ export async function startControlServer(options) {
         // Exchange one-time ?token= launch URL for an HttpOnly SameSite=Strict cookie
         // and redirect to the clean URL so the browser address bar stays tidy.
         if (method === "GET" &&
-            !urlObj.pathname.startsWith("/__sshell/") &&
+            !urlObj.pathname.startsWith("/__vesyx/") &&
             urlObj.searchParams.has("token")) {
             const provided = urlObj.searchParams.get("token") ?? "";
             if (timingSafeEqualStr(provided, token)) {
                 urlObj.searchParams.delete("token");
                 const cleanLocation = urlObj.pathname + (urlObj.search || "");
                 res.writeHead(302, {
-                    "Set-Cookie": `sshell_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`,
+                    "Set-Cookie": `vesyx_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`,
                     Location: cleanLocation || "/",
                     "Cache-Control": "no-store",
                 });
@@ -125,14 +125,14 @@ export async function startControlServer(options) {
                 return;
             }
         }
-        // ---- Host Control Plane (/ __sshell/*) ----
-        if (urlObj.pathname.startsWith("/__sshell/")) {
+        // ---- Host Control Plane (/ __vesyx/*) ----
+        if (urlObj.pathname.startsWith("/__vesyx/")) {
             if (!isAuthorized(req, urlObj)) {
-                sendJson(res, 401, { error: "Unauthorized: valid sshell token required" });
+                sendJson(res, 401, { error: "Unauthorized: valid vesyx token required" });
                 return;
             }
             try {
-                if (method === "GET" && urlObj.pathname === "/__sshell/status") {
+                if (method === "GET" && urlObj.pathname === "/__vesyx/status") {
                     const changes = session.fs ? await session.fs.collectChanges() : [];
                     sendJson(res, 200, {
                         distro: session.distro,
@@ -148,7 +148,7 @@ export async function startControlServer(options) {
                     });
                     return;
                 }
-                if (method === "GET" && urlObj.pathname === "/__sshell/changes") {
+                if (method === "GET" && urlObj.pathname === "/__vesyx/changes") {
                     if (!session.fs) {
                         sendJson(res, 200, {
                             workdir: null,
@@ -182,7 +182,7 @@ export async function startControlServer(options) {
                     });
                     return;
                 }
-                if (method === "GET" && urlObj.pathname === "/__sshell/diff") {
+                if (method === "GET" && urlObj.pathname === "/__vesyx/diff") {
                     if (!session.fs) {
                         sendJson(res, 200, {
                             summary: "No host directory mounted (--no-mount).",
@@ -203,7 +203,7 @@ export async function startControlServer(options) {
                     });
                     return;
                 }
-                if (method === "GET" && urlObj.pathname === "/__sshell/events") {
+                if (method === "GET" && urlObj.pathname === "/__vesyx/events") {
                     res.writeHead(200, {
                         "Content-Type": "text/event-stream; charset=utf-8",
                         "Cache-Control": "no-cache, no-transform",
@@ -216,7 +216,7 @@ export async function startControlServer(options) {
                     });
                     return;
                 }
-                if (method === "POST" && urlObj.pathname === "/__sshell/commit") {
+                if (method === "POST" && urlObj.pathname === "/__vesyx/commit") {
                     if (!session.fs) {
                         sendJson(res, 400, {
                             error: "No host directory mounted (--no-mount).",
@@ -254,7 +254,7 @@ export async function startControlServer(options) {
                     }
                     return;
                 }
-                if (method === "POST" && urlObj.pathname === "/__sshell/discard") {
+                if (method === "POST" && urlObj.pathname === "/__vesyx/discard") {
                     if (!session.fs) {
                         sendJson(res, 400, {
                             error: "No host directory mounted (--no-mount).",
@@ -275,7 +275,7 @@ export async function startControlServer(options) {
                     sendJson(res, 200, { ok: true });
                     return;
                 }
-                if (method === "POST" && urlObj.pathname === "/__sshell/exec") {
+                if (method === "POST" && urlObj.pathname === "/__vesyx/exec") {
                     const raw = await readRequestBody(req);
                     const body = raw.byteLength
                         ? JSON.parse(raw.toString("utf8"))
@@ -302,7 +302,7 @@ export async function startControlServer(options) {
                     sendJson(res, 200, result);
                     return;
                 }
-                if (method === "POST" && urlObj.pathname === "/__sshell/pick-folder") {
+                if (method === "POST" && urlObj.pathname === "/__vesyx/pick-folder") {
                     if (!session.fs) {
                         sendJson(res, 400, {
                             error: "Cannot switch folder when running in --no-mount mode",
@@ -324,7 +324,7 @@ export async function startControlServer(options) {
                             return;
                         }
                     }
-                    const picked = await pickHostFolder("Choose a folder for SShell Notes", session.fs.hostDir);
+                    const picked = await pickHostFolder("Choose a folder for Vesyx Notes", session.fs.hostDir);
                     if (!picked) {
                         sendJson(res, 200, { cancelled: true, workdir: session.fs.hostDir });
                         return;
@@ -333,7 +333,7 @@ export async function startControlServer(options) {
                     sendJson(res, 200, { ok: true, workdir: switched });
                     return;
                 }
-                if (method === "POST" && urlObj.pathname === "/__sshell/switch-workdir") {
+                if (method === "POST" && urlObj.pathname === "/__vesyx/switch-workdir") {
                     if (!session.fs) {
                         sendJson(res, 400, {
                             error: "Cannot switch workdir when running in --no-mount mode",
@@ -363,7 +363,7 @@ export async function startControlServer(options) {
                     sendJson(res, 200, { ok: true, workdir: switched });
                     return;
                 }
-                if (method === "POST" && urlObj.pathname === "/__sshell/mcp") {
+                if (method === "POST" && urlObj.pathname === "/__vesyx/mcp") {
                     const raw = await readRequestBody(req);
                     let payload;
                     try {
@@ -401,23 +401,23 @@ export async function startControlServer(options) {
                     sendJson(res, 200, response);
                     return;
                 }
-                if (method === "GET" && urlObj.pathname === "/__sshell/mcp-config") {
+                if (method === "GET" && urlObj.pathname === "/__vesyx/mcp-config") {
                     const hostOrigin = `http://${req.headers.host || `127.0.0.1:${actualPort}`}`;
-                    const liveMcpUrl = `${hostOrigin}/__sshell/mcp`;
+                    const liveMcpUrl = `${hostOrigin}/__vesyx/mcp`;
                     sendJson(res, 200, {
                         mcpUrl: liveMcpUrl,
                         token,
                         stdioConfig: {
                             mcpServers: {
-                                sshell: {
-                                    command: "sshell",
+                                vesyx: {
+                                    command: "vesyx",
                                     args: ["mcp", "--attach"],
                                 },
                             },
                         },
                         httpConfig: {
                             mcpServers: {
-                                sshell: {
+                                vesyx: {
                                     url: liveMcpUrl,
                                     headers: {
                                         Authorization: `Bearer ${token}`,
@@ -428,7 +428,7 @@ export async function startControlServer(options) {
                     });
                     return;
                 }
-                if (method === "POST" && urlObj.pathname === "/__sshell/shutdown") {
+                if (method === "POST" && urlObj.pathname === "/__vesyx/shutdown") {
                     const raw = await readRequestBody(req);
                     const body = raw.length ? JSON.parse(raw.toString("utf8")) : {};
                     await options.beforeShutdown?.(body.discard === true);
@@ -438,7 +438,7 @@ export async function startControlServer(options) {
                     }
                     return;
                 }
-                if (method === "GET" && urlObj.pathname === "/__sshell/console-output" && options.console) {
+                if (method === "GET" && urlObj.pathname === "/__vesyx/console-output" && options.console) {
                     sendJson(res, 200, { output: options.console.output() });
                     return;
                 }
@@ -465,7 +465,7 @@ export async function startControlServer(options) {
                         lower === "connection" ||
                         lower === "cookie" ||
                         lower === "authorization" ||
-                        lower === "x-sshell-token" ||
+                        lower === "x-vesyx-token" ||
                         lower === "content-length" ||
                         lower === "transfer-encoding") {
                         continue;
@@ -498,19 +498,19 @@ export async function startControlServer(options) {
             return;
         }
         sendJson(res, 200, {
-            name: "sshell",
+            name: "vesyx",
             status: "running",
             workdir: session.fs?.hostDir ?? null,
             mounted: Boolean(session.fs),
             netMode: session.netMode,
             endpoints: [
-                "GET /__sshell/status",
-                "GET /__sshell/changes",
-                "GET /__sshell/diff",
-                "GET /__sshell/events",
-                "POST /__sshell/commit",
-                "POST /__sshell/discard",
-                "POST /__sshell/exec",
+                "GET /__vesyx/status",
+                "GET /__vesyx/changes",
+                "GET /__vesyx/diff",
+                "GET /__vesyx/events",
+                "POST /__vesyx/commit",
+                "POST /__vesyx/discard",
+                "POST /__vesyx/exec",
             ],
         });
     });
@@ -521,8 +521,8 @@ export async function startControlServer(options) {
             if (!isAuthorized(req, urlObj)) {
                 socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
             }
-            else if (urlObj.pathname === "/__sshell/console" && options.console &&
-                req.headers.upgrade === "sshell-console") {
+            else if (urlObj.pathname === "/__vesyx/console" && options.console &&
+                req.headers.upgrade === "vesyx-console") {
                 options.console.connect(socket, head);
             }
             else {
@@ -549,12 +549,12 @@ export async function startControlServer(options) {
     const addr = server.address();
     const actualPort = addr && typeof addr === "object" ? addr.port : 0;
     const url = `http://127.0.0.1:${actualPort}`;
-    const mcpUrl = `${url}/__sshell/mcp`;
+    const mcpUrl = `${url}/__vesyx/mcp`;
     const launchUrl = `${url}/?token=${token}`;
     if (options.registerSession) {
         await writeActiveSession({
             pid: process.pid,
-            app: options.appName ?? "sshell",
+            app: options.appName ?? "vesyx",
             url,
             mcpUrl,
             token,

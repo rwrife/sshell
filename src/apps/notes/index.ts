@@ -17,17 +17,17 @@ export type RunningNotesApp = RunningDesktopApp;
 
 const definition = {
   id: "notes",
-  title: "SShell Notes",
+  title: "Vesyx Notes",
   defaultPort: DEFAULT_NOTES_HOST_PORT,
   handler: NOTES_GUEST_HANDLER_SH,
   html: NOTES_APP_HTML,
 };
 
 export async function ensureDefaultNotesDir(): Promise<string> {
-  const dir = path.join(os.homedir(), "Documents", "SShell Notes");
+  const dir = path.join(os.homedir(), "Documents", "Vesyx Notes");
   await fsp.mkdir(dir, { recursive: true });
   if ((await fsp.readdir(dir)).length === 0) {
-    await fsp.writeFile(path.join(dir, "Welcome.md"), `# Welcome to SShell Notes
+    await fsp.writeFile(path.join(dir, "Welcome.md"), `# Welcome to Vesyx Notes
 
 This desktop app runs **inside an isolated, offline Linux WebAssembly VM** (\`unkernel\`) with a Copy-on-Write filesystem protecting your files.
 

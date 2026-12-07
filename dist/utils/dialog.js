@@ -18,7 +18,7 @@ function execFileText(cmd, args) {
  * FolderBrowserDialog, or Linux zenity/kdialog). Returns the selected absolute
  * directory path, or `null` if cancelled or unavailable.
  */
-export async function pickHostFolder(promptText = "Choose a folder for SShell Notes", initialDir) {
+export async function pickHostFolder(promptText = "Choose a folder for Vesyx Notes", initialDir) {
     if (process.platform === "darwin") {
         const safePrompt = promptText.replace(/["\\]/g, "");
         const defaultLoc = initialDir && fs.existsSync(initialDir)

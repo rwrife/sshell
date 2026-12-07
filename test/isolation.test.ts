@@ -23,12 +23,16 @@ describe("mount & network CLI flag parsing", () => {
     expect(warnIfImplicitFullNetwork(parseCliArgs(["--no-net"]), {}, write)).toBe(false);
     expect(warnIfImplicitFullNetwork(parseCliArgs(["--net=local"]), {}, write)).toBe(false);
     expect(
-      warnIfImplicitFullNetwork(parseCliArgs([]), { SSHELL_NO_NET_WARNING: "1" }, write),
+      warnIfImplicitFullNetwork(parseCliArgs([]), { VESYX_NO_NET_WARNING: "1" }, write),
     ).toBe(false);
     expect(lines).toHaveLength(1);
+    expect(
+      warnIfImplicitFullNetwork(parseCliArgs([]), { VESYX_NO_NET_WARNING: "0" }, write),
+    ).toBe(true);
+    expect(lines).toHaveLength(2);
   });
 
-  it("routes \"sshell network ...\" arguments to the network CLI", () => {
+  it("routes \"vesyx network ...\" arguments to the network CLI", () => {
     const opts = parseCliArgs(["network", "check", "x.json", "--from", "web", "--to", "db", "--port", "5432"]);
     expect(opts.mode).toBe("network");
     expect(opts.networkArgs).toEqual(["check", "x.json", "--from", "web", "--to", "db", "--port", "5432"]);
@@ -99,7 +103,7 @@ describe("live VM mount & network isolation", () => {
   );
 
   it(
-    "allows host loopback access via 10.0.2.2 and host.sshell.local in --net=local while blocking internet and external DNS",
+    "allows host loopback access via 10.0.2.2 and host.vesyx.local in --net=local while blocking internet and external DNS",
     async () => {
       // Spin up a local HTTP server strictly on host 127.0.0.1
       const hostServer = http.createServer((_req, res) => {
@@ -133,10 +137,10 @@ describe("live VM mount & network isolation", () => {
         expect(byIp.exitCode).toBe(0);
         expect(byIp.stdout).toBe("hello-from-host-loopback");
 
-        // 2. Reaching host 127.0.0.1 via host.sshell.local DNS succeeds
+        // 2. Reaching host 127.0.0.1 via host.vesyx.local DNS succeeds
         const byName = await session.exec("/bin/sh", [
           "-c",
-          `wget -qO- http://host.sshell.local:${hostPort}/`,
+          `wget -qO- http://host.vesyx.local:${hostPort}/`,
         ]);
         expect(byName.exitCode).toBe(0);
         expect(byName.stdout).toBe("hello-from-host-loopback");

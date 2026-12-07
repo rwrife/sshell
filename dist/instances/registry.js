@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 export function instanceRoot() {
-    return path.resolve(process.env.SSHELL_INSTANCE_DIR ?? path.join(os.homedir(), ".sshell", "instances"));
+    return path.resolve(process.env.VESYX_INSTANCE_DIR ?? path.join(os.homedir(), ".vesyx", "instances"));
 }
 export function validateInstanceName(name) {
     if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name)) {

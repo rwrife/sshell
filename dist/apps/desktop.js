@@ -10,7 +10,7 @@ import { generateAppIconPng, NOTES_APP_ICON_SVG, NOTES_PWA_MANIFEST, NOTES_PWA_S
  *    read-only app + PWA bundle at `/app`.
  * 2. Starts BusyBox `nc -lk -s 127.0.0.1 -p 8080 -e /app/handler.sh` inside the
  *    guest VM so every file operation executes inside Linux over CoW.
- * 3. Exposes the guest app + authenticated Host Control API (`/__sshell/*`) on
+ * 3. Exposes the guest app + authenticated Host Control API (`/__vesyx/*`) on
  *    `127.0.0.1:<port>` over `vsock` (works completely offline).
  */
 export async function startDesktopApp(definition, options, onShutdownRequested) {
@@ -138,7 +138,7 @@ export async function runDesktopAppCli(definition, options) {
         process.stdout.write(`${title} running inside isolated ${options.distro} Linux VM\n` +
             `  App URL:  ${app.server.launchUrl}\n` +
             `  PWA URL:  ${app.server.url}/\n` +
-            `  MCP URL:  ${app.server.mcpUrl} (or run "sshell mcp --attach")\n` +
+            `  MCP URL:  ${app.server.mcpUrl} (or run "vesyx mcp --attach")\n` +
             `  Workdir:  ${app.session.fs.hostDir} (Copy-on-Write protected)\n` +
             `  Network:  ${netLabel}\n` +
             `  Close the app window, click Quit, or press Ctrl+C to stop.\n`);

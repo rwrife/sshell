@@ -68,11 +68,11 @@ and asks `[y]es / [d]iff / [N]o`. Enter means no.
 | Mode | Flag | Guest can reach |
 | --- | --- | --- |
 | Full *(default)* | *(none)*, `--net`, `--net=full` | Internet, LAN, host loopback via `10.0.2.2` |
-| Host loopback only | `--net=local` | Host `127.0.0.1` via `10.0.2.2` / `host.sshell.local`; external IPs and DNS blocked |
+| Host loopback only | `--net=local` | Host `127.0.0.1` via `10.0.2.2` / `host.vesyx.local`; external IPs and DNS blocked |
 | Offline | `--no-net`, `--net=none` | No network interface at all |
 
 Full networking without an explicit `--net` prints a warning. Silence it with
-`--net` or `SSHELL_NO_NET_WARNING=1`. Demo apps and SDK sessions default to
+`--net` or `VESYX_NO_NET_WARNING=1`. Demo apps and SDK sessions default to
 offline instead. For per-VM allowlists, see [section 8](#8-multi-vm-private-networks).
 
 ### Distro, CPU and memory
@@ -116,7 +116,7 @@ vesyx --no-mount --no-net
 
 ```sh
 vesyx --net=local
-# inside: curl http://host.sshell.local:11434/api/tags
+# inside: curl http://host.vesyx.local:11434/api/tags
 ```
 
 ## 3. Scripting, CI and one-shot commands
@@ -210,7 +210,7 @@ vesyx --preset node,python --env MY_FLAG=1
 ## 6. Preset layer caching and offline use
 
 Preset installs are cached as content-addressed ext4 layers under
-`~/.cache/sshell/layers/` (separate per distro). Common steps such as
+`~/.cache/vesyx/layers/` (separate per distro). Common steps such as
 `git/curl` and Node.js are shared between presets. Later launches attach the
 cached layer read-only with an in-memory overlay, so they start instantly, can run
 concurrently, and work offline. Layers are built in a separate builder VM with no
@@ -277,8 +277,8 @@ networking, cache and `--forward` flags as a normal shell.
   exported in the interactive shell.
 - **Running is not saved.** Stopping, a crash, logout or reboot loses guest RAM
   and uncommitted changes. There is no snapshot or auto-restart.
-- Records live in `~/.sshell/instances/<name>/` (override with
-  `SSHELL_INSTANCE_DIR`), with owner-only permissions. Console replay is kept in
+- Records live in `~/.vesyx/instances/<name>/` (override with
+  `VESYX_INSTANCE_DIR`), with owner-only permissions. Console replay is kept in
   memory only but may contain secrets shown on screen.
 
 ### Scenarios
@@ -356,7 +356,7 @@ writes held in the CoW overlay.
 ### Attach to a running app or `serve` session
 
 Every running Notes, Explorer or `vesyx serve` session registers itself in
-`~/.sshell/session.json` (owner-only). Add to your MCP client:
+`~/.vesyx/session.json` (owner-only). Add to your MCP client:
 
 ```json
 {
@@ -418,7 +418,7 @@ Send `Authorization: Bearer <token>` on every request (requests without it get
 
 ```sh
 TOKEN=...   # from serve output
-H="Authorization: Bearer $TOKEN"; U=http://127.0.0.1:4400/__sshell
+H="Authorization: Bearer $TOKEN"; U=http://127.0.0.1:4400/__vesyx
 
 curl -s -H "$H" $U/status
 curl -s -H "$H" -H 'content-type: application/json' \
@@ -442,7 +442,7 @@ curl -s -H "$H" -H 'content-type: application/json' -d '{"path":"draft.txt"}' $U
 | `POST /mcp`, `GET /mcp-config` | Streamable HTTP MCP endpoint and client config |
 | `POST /pick-folder`, `POST /switch-workdir` | Native folder picker; hot-swap `/work` (`409` while dirty) |
 
-All paths are under `/__sshell/`. HTTP `200` from `/exec` still requires
+All paths are under `/__vesyx/`. HTTP `200` from `/exec` still requires
 checking `exitCode`. Full contracts are in the
 [developer guide](developer-guide.md#control-api-contracts).
 
@@ -451,11 +451,11 @@ checking `exitCode`. Full contracts are in the
 Two optional demos show native-feeling desktop apps whose backend runs inside an
 offline VM. Installing them is never required.
 
-| | SShell Notes | SShell Explorer |
+| | Vesyx Notes | Vesyx Explorer |
 | --- | --- | --- |
 | Run in a folder | `vesyx notes [--workdir ./docs]` | `vesyx explorer [--workdir ./files]` |
 | Browser / PWA mode | `vesyx notes --browser` | `vesyx explorer --browser` |
-| Default demo folder | `vesyx notes --desktop` (`~/Documents/SShell Notes`) | `vesyx explorer --desktop` (`~/Documents/SShell Explorer`) |
+| Default demo folder | `vesyx notes --desktop` (`~/Documents/Vesyx Notes`) | `vesyx explorer --desktop` (`~/Documents/Vesyx Explorer`) |
 | Install launcher | `vesyx app notes install` | `vesyx app explorer install` |
 | Uninstall launcher | `vesyx app notes uninstall` | `vesyx app explorer uninstall` |
 | Preferred port | 4321 | 4322 |
@@ -479,14 +479,14 @@ Both stay offline unless you pass a `--net` mode, and both serve MCP for
 
 ## 12. Build your own sandboxed app
 
-vesyx is also a TypeScript SDK (`npm install github:rwrife/sshell`). The host
+vesyx is also a TypeScript SDK (`npm install vesyx`). The host
 owns the window and the save decision; the app's backend runs in the guest.
 
 ```text
 Host process (Node 24 + vesyx SDK)
   native window / browser ─▶ control server 127.0.0.1:<port>
                                ├─ /*          → proxied over vsock to the guest app
-                               └─ /__sshell/* → host-only diff, commit, folder, MCP
+                               └─ /__vesyx/* → host-only diff, commit, folder, MCP
 Isolated guest (offline by default)
   /app   read-only bundle with your backend and UI
   /work  CoW view of the user's folder
@@ -511,7 +511,10 @@ holds the authority to commit.
 
 ## 13. Reference
 
-The CLI is available as `vesyx` or `ves`. Existing `SSHELL_*` variables, on-disk paths and API endpoints remain supported; update old `sshell` executable references to `vesyx`. `VESYX_NO_NET_WARNING` is also accepted and takes precedence over `SSHELL_NO_NET_WARNING`.
+The CLI is available as `vesyx` or `ves`. Integrations use `VESYX_*` environment
+variables, `~/.vesyx/` session state, and `/__vesyx/` control endpoints. Reinstall
+desktop launchers after upgrading from a previously branded installation.
+Existing state and preset caches are not automatically migrated.
 
 ### Commands
 
@@ -533,11 +536,11 @@ Run `vesyx --help` for every flag.
 
 | Variable | Effect |
 | --- | --- |
-| `SSHELL_NO_NET_WARNING=1` | Hide the full-networking warning |
-| `SSHELL_CACHE_DIR` | Root for preset layers (`$SSHELL_CACHE_DIR/layers`) |
-| `SSHELL_LAYER_CACHE_DIR` | Exact preset layer directory (wins over `SSHELL_CACHE_DIR`) |
-| `SSHELL_INSTANCE_DIR` | Background VM registry (default `~/.sshell/instances`) |
-| `SSHELL_PWSH_VERSION` | PowerShell version installed by the `powershell` preset |
+| `VESYX_NO_NET_WARNING=1` | Hide the full-networking warning |
+| `VESYX_CACHE_DIR` | Root for preset layers (`$VESYX_CACHE_DIR/layers`) |
+| `VESYX_LAYER_CACHE_DIR` | Exact preset layer directory (wins over `VESYX_CACHE_DIR`) |
+| `VESYX_INSTANCE_DIR` | Background VM registry (default `~/.vesyx/instances`) |
+| `VESYX_PWSH_VERSION` | PowerShell version installed by the `powershell` preset |
 | `XDG_CACHE_HOME` | Base image cache location (`$XDG_CACHE_HOME/unkernel`) |
 
 ### Files
@@ -545,9 +548,9 @@ Run `vesyx --help` for every flag.
 | Path | Contents |
 | --- | --- |
 | `~/.cache/unkernel/` | Downloaded Linux images |
-| `~/.cache/sshell/layers/<version>/<distro>/` | Preset layers |
-| `~/.sshell/instances/<name>/` | Background VM records and startup logs |
-| `~/.sshell/session.json` | Live app/`serve` MCP discovery (contains a token) |
+| `~/.cache/vesyx/layers/<version>/<distro>/` | Preset layers |
+| `~/.vesyx/instances/<name>/` | Background VM records and startup logs |
+| `~/.vesyx/session.json` | Live app/`serve` MCP discovery (contains a token) |
 
 ### Exit codes
 
@@ -563,12 +566,12 @@ commit failures. `network check` returns `0` allow, `1` deny, `2` error.
 | `exec codex: No such file or directory` (or another agent missing) after a preset loads | A layer cached by an older vesyx version may contain a broken install. Run once with `--rebuild-cache` (e.g. `vesyx --preset codex --rebuild-cache`); current versions verify the CLI before caching |
 | `Preset "…" failed building layer … during "…"` | The setup step failed (often a network or package mirror problem) and nothing was cached. Check `--net`, then retry |
 | `Non-interactive stdin; discarding changes.` | Expected in scripts; see [section 3](#3-scripting-ci-and-one-shot-commands) |
-| Network warning on every launch | Pass `--net`, `--net=local` or `--no-net`, or set `SSHELL_NO_NET_WARNING=1` |
+| Network warning on every launch | Pass `--net`, `--net=local` or `--no-net`, or set `VESYX_NO_NET_WARNING=1` |
 | `exec format error` on a downloaded binary | The guest is Linux aarch64; use arm64 builds |
 | Writes in `/work` stop around 128 MiB | Overlay limit; put large scratch data in `/tmp` |
 | `vm stop` refuses | Pending changes: `vm commit`, or `vm stop <name> --discard` |
 | `vm attach` refused | Another client is attached, or the console already exited (use `vm exec`) |
-| Instance shows `unreachable` / `failed` | See `~/.sshell/instances/<name>/supervisor.log`; then `vm rm` and start again |
+| Instance shows `unreachable` / `failed` | See `~/.vesyx/instances/<name>/supervisor.log`; then `vm rm` and start again |
 | MCP client can't find `vesyx` | Use the absolute path from `which vesyx` |
 | MCP attaches to the wrong session | Only the latest Notes/Explorer/`serve` session is discoverable; use `--url` and `--token` |
 | `401` from the control API | Send the current `Authorization: Bearer <token>` |
@@ -578,7 +581,8 @@ commit failures. `network check` returns `0` allow, `1` deny, `2` error.
 ## 15. Developing Vesyx itself
 
 ```sh
-git clone https://github.com/rwrife/sshell.git && cd sshell
+git clone <repository-url> vesyx
+cd vesyx
 npm ci
 npm run typecheck
 npm run compile        # commit regenerated dist/ with source changes (CI checks it)
@@ -587,8 +591,7 @@ npm link               # use your checkout as the global `vesyx`
 npm run sea:blob       # bundle + Node single-executable blob
 ```
 
-Other install sources: `npm install -g git+ssh://git@github.com/rwrife/sshell.git`,
-or pin a reviewed commit with `npm install -g github:rwrife/sshell#<commit-sha>`.
+Pin a reviewed npm release with `npm install -g vesyx@<version>`.
 Pushing a `v*` tag runs [`release.yml`](../.github/workflows/release.yml) to build
 standalone binaries for macOS arm64, Linux x64 and Windows x64 with
 `SHA256SUMS.txt`. The original architecture plan is in [BUILD_PLAN.md](../BUILD_PLAN.md).

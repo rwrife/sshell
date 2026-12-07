@@ -158,8 +158,8 @@ export const HELP_TEXT = `Usage:
 
 Demo App (separate installer built on top of Vesyx):
   vesyx app notes [options]               Run the sandboxed Note Taker demo app
-  vesyx app notes install [options]       Install the SShell Notes desktop app icon/launcher
-  vesyx app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
+  vesyx app notes install [options]       Install the Vesyx Notes desktop app icon/launcher
+  vesyx app notes uninstall [options]     Remove the Vesyx Notes desktop app icon/launcher
   vesyx notes [install|uninstall]         Shorthand for "vesyx app notes ..."
   vesyx app explorer [options]            Run the sandboxed file explorer demo
   vesyx app explorer install [options]    Install desktop icon/launcher
@@ -190,7 +190,7 @@ Options:
   --no-net               Shorthand for --net=none (no network interface at all)
   --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
   --port <port>          Host port for apps or "serve" (notes: 4321, explorer: 4322)
-  --desktop              Use ~/Documents/SShell Notes or SShell Explorer if no --mount
+  --desktop              Use ~/Documents/Vesyx Notes or Vesyx Explorer if no --mount
   --browser              Open in default browser instead of native app window (for PWA install)
   --no-open              Do not auto-open the native demo app window
   --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
@@ -739,7 +739,7 @@ async function runServeMode(
 
     process.stdout.write(
       `vesyx control server running (${opts.distro}, net=${opts.netMode}, ${session.cpus} CPU, ${session.memoryMiB} MiB RAM)\n` +
-        `  API URL:  ${server.url}/__sshell/status\n` +
+        `  API URL:  ${server.url}/__vesyx/status\n` +
         `  MCP URL:  ${server.mcpUrl} (or run "vesyx mcp --attach")\n` +
         `  Token:    ${server.token}\n` +
         `  Mount:    ${workdir ?? "(none — full filesystem isolation)"}\n` +
@@ -760,7 +760,7 @@ async function runServeMode(
 }
 
 export const FULL_NETWORK_WARNING =
-  "sshell: warning: networking is wide open (--net=full): this VM can reach the internet,\n" +
+  "vesyx: warning: networking is wide open (--net=full): this VM can reach the internet,\n" +
   "        your LAN and services on this machine's loopback (via 10.0.2.2).\n" +
   "        Use --net=local or --no-net to restrict it, --net to silence this warning,\n" +
   '        or "vesyx network" for multi-VM private networks (docs/networking-guide.md).\n';
@@ -772,7 +772,7 @@ export function warnIfImplicitFullNetwork(
   write: (text: string) => void = (t) => process.stderr.write(t),
 ): boolean {
   if (opts.explicitNet || opts.netMode !== "full") return false;
-  if ((env.VESYX_NO_NET_WARNING ?? env.SSHELL_NO_NET_WARNING) && (env.VESYX_NO_NET_WARNING ?? env.SSHELL_NO_NET_WARNING) !== "0") return false;
+  if (env.VESYX_NO_NET_WARNING && env.VESYX_NO_NET_WARNING !== "0") return false;
   write(FULL_NETWORK_WARNING);
   return true;
 }
@@ -793,7 +793,7 @@ async function runMcpMode(
     }
     const config = {
       mcpServers: {
-        sshell: opts.standalone
+        vesyx: opts.standalone
           ? { command: "vesyx", args: standaloneArgs }
           : { command: "vesyx", args: ["mcp", "--attach"] },
       },
@@ -815,14 +815,14 @@ async function runMcpMode(
     process.stderr.write(
       opts.mcpUrl
         ? `vesyx mcp: bridging stdio to ${opts.mcpUrl}\n`
-        : "vesyx mcp: attaching stdio bridge to live vesyx session (~/.sshell/session.json)\n",
+        : "vesyx mcp: attaching stdio bridge to live vesyx session (~/.vesyx/session.json)\n",
     );
     await runMcpBridge({ mcpUrl: opts.mcpUrl, token: opts.mcpToken });
     return 0;
   }
 
   // Auto-attach when no explicit --workdir/--no-mount/--standalone was requested
-  // and a live SShell Notes / serve session is already running.
+  // and a live Vesyx Notes / serve session is already running.
   if (!opts.standalone && !opts.explicitWorkdir && opts.mount) {
     const active = await readActiveSession();
     if (active) {
@@ -868,7 +868,7 @@ export async function runCli(
     opts = parseCliArgs(argv);
   } catch (err) {
     process.stderr.write(
-      `sshell: ${err instanceof Error ? err.message : String(err)}\nRun "vesyx --help" for usage.\n`,
+      `vesyx: ${err instanceof Error ? err.message : String(err)}\nRun "vesyx --help" for usage.\n`,
     );
     return 2;
   }
@@ -887,7 +887,7 @@ export async function runCli(
     try {
       return await runInstanceCommand(opts);
     } catch (err) {
-      process.stderr.write(`sshell: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.stderr.write(`vesyx: ${err instanceof Error ? err.message : String(err)}\n`);
       return 1;
     }
   }
@@ -942,7 +942,7 @@ export async function runCli(
       return 0;
     } catch (err) {
       process.stderr.write(
-        `sshell: setup failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        `vesyx: setup failed: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
@@ -959,24 +959,24 @@ export async function runCli(
           desktopShortcut: opts.desktopShortcut,
           workdir: opts.explicitWorkdir ? opts.workdir : undefined,
         });
-        process.stdout.write("Installed SShell Explorer desktop launcher.\n");
+        process.stdout.write("Installed Vesyx Explorer desktop launcher.\n");
         for (const p of res.installedPaths) process.stdout.write(`  Installed: ${p}\n`);
         process.stdout.write(`  Workdir: ${res.workdir}\n`);
         return 0;
       } catch (err) {
-        process.stderr.write(`sshell: app install failed: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.stderr.write(`vesyx: app install failed: ${err instanceof Error ? err.message : String(err)}\n`);
         return 1;
       }
     }
     if (opts.appName !== "notes") {
       process.stderr.write(
-        `sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`,
+        `vesyx: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`,
       );
       return 2;
     }
     try {
       process.stdout.write(
-        "Installing SShell Notes (demo desktop app built on sshell)...\n",
+        "Installing Vesyx Notes (demo desktop app built on vesyx)...\n",
       );
       const res = await installNotesDesktopApp({
         distro: opts.distro,
@@ -996,21 +996,21 @@ export async function runCli(
       }
       if (res.platform === "darwin") {
         process.stdout.write(
-          "\nDone! Open SShell Notes from ~/Applications (or Spotlight), or drag it to your Dock.\n",
+          "\nDone! Open Vesyx Notes from ~/Applications (or Spotlight), or drag it to your Dock.\n",
         );
       } else if (res.platform === "win32") {
         process.stdout.write(
-          "\nDone! Launch SShell Notes from the Start Menu or your Desktop shortcut.\n",
+          "\nDone! Launch Vesyx Notes from the Start Menu or your Desktop shortcut.\n",
         );
       } else {
         process.stdout.write(
-          "\nDone! Launch SShell Notes from your desktop application menu.\n",
+          "\nDone! Launch Vesyx Notes from your desktop application menu.\n",
         );
       }
       return 0;
     } catch (err) {
       process.stderr.write(
-        `sshell: app install failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        `vesyx: app install failed: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
@@ -1024,13 +1024,13 @@ export async function runCli(
         process.stdout.write("Explorer launcher removed (if installed). Your files were left untouched.\n");
         return 0;
       } catch (err) {
-        process.stderr.write(`sshell: app uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.stderr.write(`vesyx: app uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`);
         return 1;
       }
     }
     if (opts.appName !== "notes") {
       process.stderr.write(
-        `sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`,
+        `vesyx: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`,
       );
       return 2;
     }
@@ -1038,7 +1038,7 @@ export async function runCli(
       const removed = await uninstallNotesDesktopApp({ system: opts.system });
       if (removed.length === 0) {
         process.stdout.write(
-          "No installed SShell Notes desktop launcher found.\n",
+          "No installed Vesyx Notes desktop launcher found.\n",
         );
       } else {
         for (const p of removed) {
@@ -1049,7 +1049,7 @@ export async function runCli(
       return 0;
     } catch (err) {
       process.stderr.write(
-        `sshell: app uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        `vesyx: app uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
@@ -1067,12 +1067,12 @@ export async function runCli(
     try {
       const stat = await fsp.stat(workdir);
       if (!stat.isDirectory()) {
-        process.stderr.write(`sshell: mount path is not a directory: ${workdir}\n`);
+        process.stderr.write(`vesyx: mount path is not a directory: ${workdir}\n`);
         return 1;
       }
     } catch (err) {
       process.stderr.write(
-        `sshell: cannot access mount path ${workdir}: ${err instanceof Error ? err.message : String(err)}\n`,
+        `vesyx: cannot access mount path ${workdir}: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
@@ -1083,7 +1083,7 @@ export async function runCli(
     if (opts.appName === "notes" || opts.appName === "explorer") {
       if (!workdir) {
         process.stderr.write(
-          "sshell: apps require a mounted directory (do not pass --no-mount)\n",
+          "vesyx: apps require a mounted directory (do not pass --no-mount)\n",
         );
         return 2;
       }
@@ -1101,13 +1101,13 @@ export async function runCli(
         });
       } catch (err) {
         process.stderr.write(
-          `sshell: app error: ${err instanceof Error ? err.message : String(err)}\n`,
+          `vesyx: app error: ${err instanceof Error ? err.message : String(err)}\n`,
         );
         return 1;
       }
     }
     process.stderr.write(
-      `sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`,
+      `vesyx: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes, explorer\n`,
     );
     return 2;
   }
@@ -1125,7 +1125,7 @@ export async function runCli(
       if (opts.background) return 0;
       return await attachConsole({ url: record.url!, token: record.token! });
     } catch (err) {
-      process.stderr.write(`sshell: instance error: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.stderr.write(`vesyx: instance error: ${err instanceof Error ? err.message : String(err)}\n`);
       return 1;
     }
   }
@@ -1136,7 +1136,7 @@ export async function runCli(
       return await runServeMode(opts, workdir, resolvedPresets);
     } catch (err) {
       process.stderr.write(
-        `sshell: serve error: ${err instanceof Error ? err.message : String(err)}\n`,
+        `vesyx: serve error: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
@@ -1147,7 +1147,7 @@ export async function runCli(
       return await runMcpMode(opts, workdir, resolvedPresets);
     } catch (err) {
       process.stderr.write(
-        `sshell: mcp error: ${err instanceof Error ? err.message : String(err)}\n`,
+        `vesyx: mcp error: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
@@ -1181,7 +1181,7 @@ export async function runCli(
     });
   } catch (err) {
     process.stderr.write(
-      `sshell: sandbox error: ${err instanceof Error ? err.message : String(err)}\n`,
+      `vesyx: sandbox error: ${err instanceof Error ? err.message : String(err)}\n`,
     );
     return 1;
   }
@@ -1235,12 +1235,12 @@ export async function runCli(
   } catch (err) {
     if (err instanceof SecurityError || err instanceof ConflictError) {
       process.stderr.write(
-        `\nsshell: COMMIT ABORTED — host disk untouched:\n  ${err.message}\n`,
+        `\nvesyx: COMMIT ABORTED — host disk untouched:\n  ${err.message}\n`,
       );
       return 1;
     }
     process.stderr.write(
-      `\nsshell: failed to commit changes: ${err instanceof Error ? err.message : String(err)}\n`,
+      `\nvesyx: failed to commit changes: ${err instanceof Error ? err.message : String(err)}\n`,
     );
     return 1;
   }
@@ -1276,7 +1276,7 @@ if (isMainModule()) {
     })
     .catch((err) => {
       process.stderr.write(
-        `sshell: fatal error: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
+        `vesyx: fatal error: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`,
       );
       process.exit(1);
     });
