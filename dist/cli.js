@@ -30,7 +30,7 @@ export const HELP_TEXT = `Usage:
   vesyx presets                           List all premade launch presets (--preset)
   vesyx cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
   vesyx serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
-  vesyx mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
+  vesyx mcp [options]                     Run Vesyx MCP server (auto-attaches or standalone)
   vesyx vm start [--name <name>] [options] Start a detached VM (generated name if omitted)
   vesyx vm list                          List managed instances and states
   vesyx vm status|attach|stop|rm <name>    Inspect, reconnect, stop or remove an instance
@@ -39,7 +39,7 @@ export const HELP_TEXT = `Usage:
   vesyx network <validate|check|up> [file] Run multiple VMs on managed private networks
                                            (see "vesyx network --help")
 
-Demo App (separate installer built on top of sshell):
+Demo App (separate installer built on top of Vesyx):
   vesyx app notes [options]               Run the sandboxed Note Taker demo app
   vesyx app notes install [options]       Install the SShell Notes desktop app icon/launcher
   vesyx app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
@@ -718,7 +718,7 @@ export async function runCli(argv, deps = {}) {
                 process.stdout.write(`  Linux VM:   Cached ${res.distro} image (${res.distroCached})\n`);
             }
             process.stdout.write("\nReady! Run `vesyx` to launch an ephemeral Linux shell.\n" +
-                "To try the demo desktop app built on sshell, run: `vesyx app notes install`\n");
+                "To try the demo desktop app built on Vesyx, run: `vesyx app notes install`\n");
             return 0;
         }
         catch (err) {
