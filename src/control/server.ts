@@ -4,6 +4,8 @@ import type { SandboxSession } from "../backend/session.js";
 import { commitOverlay, ConflictError, SecurityError } from "../fs/commit.js";
 import { formatChangesDiff, formatSummary, isBinaryBuffer } from "../fs/diff.js";
 import { pickHostFolder } from "../utils/dialog.js";
+import { handleMcpMessage, type JsonRpcRequest } from "./mcp.js";
+import { clearActiveSession, writeActiveSession } from "./session-file.js";
 
 export interface ControlServerOptions {
   session: SandboxSession;
@@ -11,6 +13,12 @@ export interface ControlServerOptions {
   port?: number;
   /** Optional guest HTTP port to proxy non-control routes to over vsock */
   guestPort?: number;
+  /** Optional app label stored in ~/.sshell/session.json */
+  appName?: string;
+  /** Register this live server in ~/.sshell/session.json so `sshell mcp` can attach */
+  registerSession?: boolean;
+  /** Optional custom directory for session.json (primarily for tests) */
+  sessionDir?: string;
   /** Optional callback triggered when POST /__sshell/shutdown is invoked */
   onShutdownRequested?: () => void;
 }
@@ -20,6 +28,8 @@ export interface ControlServer {
   readonly token: string;
   /** Base URL on 127.0.0.1 without token */
   readonly url: string;
+  /** Streamable HTTP MCP endpoint URL (`<url>/__sshell/mcp`) */
+  readonly mcpUrl: string;
   /** Authenticated launch URL for opening in a native app window / browser */
   readonly launchUrl: string;
   close(): Promise<void>;
@@ -371,6 +381,76 @@ export async function startControlServer(
           return;
         }
 
+        if (method === "POST" && urlObj.pathname === "/__sshell/mcp") {
+          const raw = await readRequestBody(req);
+          let payload: unknown;
+          try {
+            payload = JSON.parse(raw.toString("utf8"));
+          } catch {
+            sendJson(res, 400, {
+              jsonrpc: "2.0",
+              id: null,
+              error: { code: -32700, message: "Parse error" },
+            });
+            return;
+          }
+
+          if (Array.isArray(payload)) {
+            const responses = [];
+            for (const item of payload) {
+              const r = await handleMcpMessage(session, item as JsonRpcRequest);
+              if (r) responses.push(r);
+            }
+            if (responses.length === 0) {
+              res.writeHead(202, { "Cache-Control": "no-store" });
+              res.end();
+              return;
+            }
+            sendJson(res, 200, responses);
+            return;
+          }
+
+          const response = await handleMcpMessage(
+            session,
+            payload as JsonRpcRequest,
+          );
+          if (!response) {
+            res.writeHead(202, { "Cache-Control": "no-store" });
+            res.end();
+            return;
+          }
+          sendJson(res, 200, response);
+          return;
+        }
+
+        if (method === "GET" && urlObj.pathname === "/__sshell/mcp-config") {
+          const hostOrigin = `http://${req.headers.host || `127.0.0.1:${actualPort}`}`;
+          const liveMcpUrl = `${hostOrigin}/__sshell/mcp`;
+          sendJson(res, 200, {
+            mcpUrl: liveMcpUrl,
+            token,
+            stdioConfig: {
+              mcpServers: {
+                sshell: {
+                  command: "sshell",
+                  args: ["mcp", "--attach"],
+                },
+              },
+            },
+            httpConfig: {
+              mcpServers: {
+                sshell: {
+                  url: liveMcpUrl,
+                  headers: {
+                    Authorization: `Bearer ${token}`,
+                  },
+                },
+              },
+            },
+          });
+          return;
+        }
+
         if (method === "POST" && urlObj.pathname === "/__sshell/shutdown") {
           sendJson(res, 200, { ok: true });
           if (onShutdownRequested) {
@@ -470,19 +550,40 @@ export async function startControlServer(
   const addr = server.address();
   const actualPort = addr && typeof addr === "object" ? addr.port : 0;
   const url = `http://127.0.0.1:${actualPort}`;
+  const mcpUrl = `${url}/__sshell/mcp`;
   const launchUrl = `${url}/?token=${token}`;
+
+  if (options.registerSession) {
+    await writeActiveSession(
+      {
+        pid: process.pid,
+        app: options.appName ?? "sshell",
+        url,
+        mcpUrl,
+        token,
+        workdir: session.fs.hostDir,
+        distro: session.distro,
+        startedAt: new Date().toISOString(),
+      },
+      options.sessionDir,
+    ).catch(() => {});
+  }
 
   let closed = false;
   return {
     port: actualPort,
     token,
     url,
+    mcpUrl,
     launchUrl,
     async close() {
       if (closed) return;
       closed = true;
       clearInterval(heartbeat);
       unsubscribeFs();
+      if (options.registerSession) {
+        await clearActiveSession(process.pid, options.sessionDir).catch(() => {});
+      }
       for (const client of sseClients) {
         client.end();
       }

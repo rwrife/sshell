@@ -3,22 +3,25 @@ import pkg from "../../package.json" with { type: "json" };
 import type { SandboxSession } from "../backend/session.js";
 import { commitOverlay, ConflictError, SecurityError } from "../fs/commit.js";
 import { formatChangesDiff, formatSummary } from "../fs/diff.js";
+import type { OverlayFs } from "../fs/overlay-fs.js";
+import { getAncestors, normalizeGuestPath } from "../utils/paths.js";
+import { readActiveSession } from "./session-file.js";
 
-interface JsonRpcRequest {
+export interface JsonRpcRequest {
   jsonrpc?: string;
   id?: string | number | null;
   method: string;
   params?: Record<string, unknown>;
 }
 
-interface JsonRpcResponse {
+export interface JsonRpcResponse {
   jsonrpc: "2.0";
   id: string | number | null;
   result?: unknown;
   error?: { code: number; message: string; data?: unknown };
 }
 
-const MCP_TOOLS = [
+export const MCP_TOOLS = [
   {
     name: "sandbox_exec",
     description:
@@ -39,6 +42,20 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: "sandbox_list_files",
+    description:
+      "List entries in a directory inside the sandboxed Copy-on-Write /work filesystem.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description: "Directory path relative to /work (defaults to '/')",
+        },
+      },
+    },
+  },
+  {
     name: "sandbox_read_file",
     description:
       "Read a UTF-8 file from the sandboxed Copy-on-Write /work filesystem.",
@@ -51,6 +68,34 @@ const MCP_TOOLS = [
         },
       },
       required: ["path"],
+    },
+  },
+  {
+    name: "sandbox_write_file",
+    description:
+      "Create or overwrite a UTF-8 file in the sandboxed Copy-on-Write /work filesystem (creates parent directories automatically; host disk stays untouched until committed).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description: "Path relative to /work (e.g. 'meeting-notes.md')",
+        },
+        content: {
+          type: "string",
+          description: "UTF-8 text content to write",
+        },
+      },
+      required: ["path", "content"],
+    },
+  },
+  {
+    name: "sandbox_status",
+    description:
+      "Return the live sandbox VM status, mounted host workdir, network mode, and Copy-on-Write memory stats.",
+    inputSchema: {
+      type: "object",
+      properties: {},
     },
   },
   {
@@ -91,7 +136,8 @@ const MCP_TOOLS = [
         },
         force: {
           type: "boolean",
-          description: "Overwrite even if external host modifications were detected",
+          description:
+            "Overwrite even if external host modifications were detected",
         },
       },
     },
@@ -105,12 +151,51 @@ const MCP_TOOLS = [
       properties: {
         path: {
           type: "string",
-          description: "Optional single relative path to discard (resets all if omitted)",
+          description:
+            "Optional single relative path to discard (resets all if omitted)",
         },
       },
     },
   },
 ];
+
+async function writeFileToOverlay(
+  overlay: OverlayFs,
+  rawPath: string,
+  content: string,
+): Promise<number> {
+  const norm = normalizeGuestPath(rawPath);
+  if (norm === "/") {
+    throw new Error("Cannot write file at root '/'");
+  }
+  for (const anc of getAncestors(norm)) {
+    try {
+      await overlay.getattr(anc);
+    } catch {
+      await overlay.mkdir(anc, 0o755);
+    }
+  }
+  const bytes = new TextEncoder().encode(content);
+  let fh;
+  try {
+    fh = await overlay.open(norm, {
+      read: false,
+      write: true,
+      truncate: true,
+      append: false,
+    });
+  } catch {
+    fh = await overlay.create(norm, 0o644);
+  }
+  try {
+    if (bytes.byteLength > 0) {
+      await fh.write!(0, bytes);
+    }
+  } finally {
+    await fh.close?.();
+  }
+  return bytes.byteLength;
+}
 
 export async function handleMcpMessage(
   session: SandboxSession,
@@ -161,7 +246,9 @@ export async function handleMcpMessage(
           if (!command) {
             return ok({
               isError: true,
-              content: [{ type: "text", text: "Missing required argument: command" }],
+              content: [
+                { type: "text", text: "Missing required argument: command" },
+              ],
             });
           }
           const res = await session.exec("/bin/sh", ["-c", command], {
@@ -186,10 +273,81 @@ export async function handleMcpMessage(
           });
         }
 
+        if (name === "sandbox_list_files") {
+          const dir =
+            typeof args.path === "string" && args.path.length > 0
+              ? args.path
+              : "/";
+          const entries = await session.fs.readdir(dir);
+          return ok({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({ path: dir, entries }, null, 2),
+              },
+            ],
+          });
+        }
+
         if (name === "sandbox_read_file") {
           const p = String(args.path ?? "");
           const text = await session.fs.readText(p);
           return ok({ content: [{ type: "text", text }] });
+        }
+
+        if (name === "sandbox_write_file") {
+          const p = String(args.path ?? "");
+          const content = String(args.content ?? "");
+          if (!p) {
+            return ok({
+              isError: true,
+              content: [
+                { type: "text", text: "Missing required argument: path" },
+              ],
+            });
+          }
+          const bytes = await writeFileToOverlay(session.fs, p, content);
+          await session.dropGuestFsCache();
+          return ok({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    ok: true,
+                    path: p.replace(/^\/+/, ""),
+                    bytes,
+                    note: "Written to ephemeral VM memory (host disk untouched until committed).",
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          });
+        }
+
+        if (name === "sandbox_status") {
+          const changes = await session.fs.collectChanges();
+          return ok({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    distro: session.distro,
+                    workdir: session.fs.hostDir,
+                    enableNet: session.enableNet,
+                    changeCount: changes.length,
+                    stats: session.fs.getStats(),
+                    forwards: session.getActiveForwards(),
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          });
         }
 
         if (name === "sandbox_changes") {
@@ -220,7 +378,9 @@ export async function handleMcpMessage(
 
         if (name === "sandbox_diff") {
           const targetPath =
-            typeof args.path === "string" ? args.path.replace(/^\/+/, "") : undefined;
+            typeof args.path === "string"
+              ? args.path.replace(/^\/+/, "")
+              : undefined;
           const allChanges = await session.fs.collectChanges();
           const filtered = targetPath
             ? allChanges.filter((c) => c.path === targetPath)
@@ -261,13 +421,17 @@ export async function handleMcpMessage(
             session.fs.discardPath(args.path);
             await session.dropGuestFsCache();
             return ok({
-              content: [{ type: "text", text: `Discarded changes for ${args.path}.` }],
+              content: [
+                { type: "text", text: `Discarded changes for ${args.path}.` },
+              ],
             });
           }
           session.fs.reset();
           await session.dropGuestFsCache();
           return ok({
-            content: [{ type: "text", text: "Discarded all uncommitted changes." }],
+            content: [
+              { type: "text", text: "Discarded all uncommitted changes." },
+            ],
           });
         }
 
@@ -284,7 +448,7 @@ export async function handleMcpMessage(
 
 /**
  * Run a zero-dependency MCP (Model Context Protocol) JSON-RPC 2.0 server over
- * stdio backed by a live SandboxSession.
+ * stdio backed directly by a local SandboxSession.
  */
 export async function runMcpServer(session: SandboxSession): Promise<void> {
   const rl = readline.createInterface({
@@ -312,6 +476,126 @@ export async function runMcpServer(session: SandboxSession): Promise<void> {
       const response = await handleMcpMessage(session, parsed);
       if (response) {
         process.stdout.write(`${JSON.stringify(response)}\n`);
+      }
+    }
+  } finally {
+    rl.close();
+  }
+}
+
+export interface McpBridgeOptions {
+  /** Explicit live server MCP URL (e.g. http://127.0.0.1:4321/__sshell/mcp) */
+  mcpUrl?: string;
+  /** Explicit Bearer token for the live server */
+  token?: string;
+  /** Optional custom session file directory (primarily for testing) */
+  sessionDir?: string;
+}
+
+/**
+ * Forward a single JSON-RPC request to a live running sshell Control Server's
+ * Streamable HTTP `/__sshell/mcp` endpoint (auto-discovering `~/.sshell/session.json`
+ * when no explicit URL/token is provided).
+ */
+export async function forwardMcpToLiveSession(
+  req: JsonRpcRequest,
+  options: McpBridgeOptions = {},
+): Promise<JsonRpcResponse | null> {
+  let mcpUrl = options.mcpUrl;
+  let token = options.token;
+
+  if (!mcpUrl || !token) {
+    const active = await readActiveSession(options.sessionDir);
+    if (!active) {
+      if (req.id === undefined) return null;
+      return {
+        jsonrpc: "2.0",
+        id: req.id ?? null,
+        error: {
+          code: -32000,
+          message:
+            "No running sshell session found. Launch SShell Notes or `sshell serve` first, or run `sshell mcp --standalone`.",
+        },
+      };
+    }
+    mcpUrl = active.mcpUrl;
+    token = active.token;
+  }
+
+  const res = await fetch(mcpUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(req),
+  });
+
+  if (res.status === 202 || res.status === 204) {
+    return null;
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    if (req.id === undefined) return null;
+    return {
+      jsonrpc: "2.0",
+      id: req.id ?? null,
+      error: {
+        code: -32001,
+        message: `Live sshell MCP endpoint returned HTTP ${res.status}: ${text}`,
+      },
+    };
+  }
+
+  return (await res.json()) as JsonRpcResponse;
+}
+
+/**
+ * Stdio-to-HTTP MCP bridge: allows any stdio MCP client (Claude Desktop,
+ * Cursor, Antigravity, Codex) to talk directly to a live running SShell Notes
+ * or `sshell serve` VM, dynamically following `~/.sshell/session.json`.
+ */
+export async function runMcpBridge(options: McpBridgeOptions = {}): Promise<void> {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    crlfDelay: Infinity,
+  });
+
+  try {
+    for await (const line of rl) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      let parsed: JsonRpcRequest;
+      try {
+        parsed = JSON.parse(trimmed) as JsonRpcRequest;
+      } catch {
+        const errRes: JsonRpcResponse = {
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32700, message: "Parse error" },
+        };
+        process.stdout.write(`${JSON.stringify(errRes)}\n`);
+        continue;
+      }
+
+      try {
+        const response = await forwardMcpToLiveSession(parsed, options);
+        if (response) {
+          process.stdout.write(`${JSON.stringify(response)}\n`);
+        }
+      } catch (err) {
+        if (parsed.id !== undefined) {
+          const errRes: JsonRpcResponse = {
+            jsonrpc: "2.0",
+            id: parsed.id ?? null,
+            error: {
+              code: -32002,
+              message: `Failed to reach live sshell session: ${err instanceof Error ? err.message : String(err)}`,
+            },
+          };
+          process.stdout.write(`${JSON.stringify(errRes)}\n`);
+        }
       }
     }
   } finally {

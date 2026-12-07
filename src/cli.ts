@@ -14,8 +14,9 @@ import { parseForwardSpec, type ForwardSpec } from "./backend/forward.js";
 import { SandboxSession } from "./backend/session.js";
 import type { DistroName, SandboxBackend } from "./backend/types.js";
 import { UnkernelBackend } from "./backend/unkernel.js";
-import { runMcpServer } from "./control/mcp.js";
+import { runMcpBridge, runMcpServer } from "./control/mcp.js";
 import { startControlServer } from "./control/server.js";
+import { readActiveSession } from "./control/session-file.js";
 import {
   commitChanges,
   commitOverlay,
@@ -41,6 +42,11 @@ export interface CliOptions {
   system: boolean;
   skipDistro: boolean;
   desktopShortcut: boolean;
+  attach: boolean;
+  standalone: boolean;
+  printConfig: boolean;
+  mcpUrl?: string;
+  mcpToken?: string;
   port?: number;
   noOpen: boolean;
   preferBrowser: boolean;
@@ -70,6 +76,11 @@ Options:
   --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
   --skip-distro          Skip pre-caching Linux distro image during "setup"
   --no-desktop-shortcut  Skip Desktop shortcut on Windows during "setup"
+  --attach               Attach "mcp" to a live running SShell Notes / serve VM
+  --standalone           Force "mcp" to boot its own dedicated VM
+  --print-config         Print ready-to-paste MCP client JSON configuration
+  --url <url>            Explicit live server MCP URL for "mcp --attach"
+  --token <token>        Explicit Bearer token for "mcp --attach"
   --dry-run              Show diff on exit, never prompt to commit
   --auto-discard         Exit immediately without prompting; discard all changes
   --workdir <path>       Host directory to mount (defaults to current working directory)
@@ -93,6 +104,9 @@ export function parseCliArgs(
     system: false,
     skipDistro: false,
     desktopShortcut: true,
+    attach: false,
+    standalone: false,
+    printConfig: false,
     noOpen: false,
     preferBrowser: false,
     forwards: [],
@@ -163,6 +177,35 @@ export function parseCliArgs(
 
     if (arg === "--no-desktop-shortcut") {
       opts.desktopShortcut = false;
+      continue;
+    }
+
+    if (arg === "--attach") {
+      opts.attach = true;
+      continue;
+    }
+
+    if (arg === "--standalone") {
+      opts.standalone = true;
+      continue;
+    }
+
+    if (arg === "--print-config") {
+      opts.printConfig = true;
+      continue;
+    }
+
+    if (arg === "--url" || arg.startsWith("--url=")) {
+      const val = arg === "--url" ? argv[++i] : arg.slice("--url=".length);
+      if (!val) throw new Error("Missing URL argument for --url.");
+      opts.mcpUrl = val;
+      continue;
+    }
+
+    if (arg === "--token" || arg.startsWith("--token=")) {
+      const val = arg === "--token" ? argv[++i] : arg.slice("--token=".length);
+      if (!val) throw new Error("Missing token argument for --token.");
+      opts.mcpToken = val;
       continue;
     }
 
@@ -325,12 +368,15 @@ async function runServeMode(opts: CliOptions, workdir: string): Promise<number> 
     const server = await startControlServer({
       session,
       port: opts.port ?? 0,
+      appName: "serve",
+      registerSession: true,
       onShutdownRequested: () => resolveDone(),
     });
 
     process.stdout.write(
       `sshell control server running (${opts.distro}, ${opts.enableNet ? "net on" : "offline"})\n` +
         `  API URL:  ${server.url}/__sshell/status\n` +
+        `  MCP URL:  ${server.mcpUrl} (or run "sshell mcp --attach")\n` +
         `  Token:    ${server.token}\n` +
         `  Workdir:  ${workdir}\n` +
         `  Press Ctrl+C to stop.\n`,
@@ -350,6 +396,51 @@ async function runServeMode(opts: CliOptions, workdir: string): Promise<number> 
 }
 
 async function runMcpMode(opts: CliOptions, workdir: string): Promise<number> {
+  if (opts.printConfig) {
+    const active = await readActiveSession();
+    const config = {
+      mcpServers: {
+        sshell: opts.standalone
+          ? { command: "sshell", args: ["mcp", "--standalone", "--workdir", workdir] }
+          : { command: "sshell", args: ["mcp", "--attach"] },
+      },
+      ...(active
+        ? {
+            liveHttpEndpoint: {
+              url: active.mcpUrl,
+              headers: { Authorization: `Bearer ${active.token}` },
+            },
+          }
+        : {}),
+    };
+    process.stdout.write(`${JSON.stringify(config, null, 2)}\n`);
+    return 0;
+  }
+
+  // Explicit --attach or --url: bridge stdio JSON-RPC directly to the live session
+  if (opts.attach || opts.mcpUrl) {
+    process.stderr.write(
+      opts.mcpUrl
+        ? `sshell mcp: bridging stdio to ${opts.mcpUrl}\n`
+        : "sshell mcp: attaching stdio bridge to live sshell session (~/.sshell/session.json)\n",
+    );
+    await runMcpBridge({ mcpUrl: opts.mcpUrl, token: opts.mcpToken });
+    return 0;
+  }
+
+  // Auto-attach when no explicit --workdir or --standalone was requested and a
+  // live SShell Notes / serve session is already running.
+  if (!opts.standalone && !opts.explicitWorkdir) {
+    const active = await readActiveSession();
+    if (active) {
+      process.stderr.write(
+        `sshell mcp: attached to live ${active.app} session at ${active.mcpUrl} (${active.workdir})\n`,
+      );
+      await runMcpBridge({ mcpUrl: active.mcpUrl, token: active.token });
+      return 0;
+    }
+  }
+
   const overlay = new OverlayFs(workdir);
   const session = await SandboxSession.start({
     distro: opts.distro,

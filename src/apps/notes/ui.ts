@@ -285,6 +285,7 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
       <button id="btnViewSplit" class="active" title="Split editor + preview">Split</button>
       <button id="btnViewPreview" title="Preview only">Preview</button>
       <button id="btnTerm" title="Toggle sandbox Linux shell">Shell</button>
+      <button id="btnMcp" title="Connect an external AI agent via MCP">Agent (MCP)</button>
       <button id="btnTheme" title="Switch light/dark theme">Theme</button>
       <button id="btnQuit" class="danger" title="Stop sandbox app">Quit</button>
     </div>
@@ -369,6 +370,30 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
 </div>
 
 <div id="toast" class="toast hidden"></div>
+
+<div id="mcpBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+  <div class="modal-card" style="max-width:560px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <div class="modal-title">Connect External AI Agent (Local MCP)</div>
+      <button type="button" id="mcpClose" class="icon-btn">Close</button>
+    </div>
+    <div class="modal-message">External agents (Claude Desktop, Cursor, Antigravity, Codex) can send commands, read/write notes in VM memory, inspect diffs, and request commits on this live sandbox.</div>
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:12px;color:var(--text-muted);">
+        <span>Stdio MCP Config (works with any MCP client)</span>
+        <button type="button" id="btnCopyStdioMcp" class="icon-btn">Copy JSON</button>
+      </div>
+      <pre id="mcpStdioPre" class="diff-box" style="max-height:140px;"></pre>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:12px;color:var(--text-muted);">
+        <span>Streamable HTTP MCP Endpoint (direct to this live VM)</span>
+        <button type="button" id="btnCopyHttpMcp" class="icon-btn">Copy JSON</button>
+      </div>
+      <pre id="mcpHttpPre" class="diff-box" style="max-height:150px;"></pre>
+    </div>
+  </div>
+</div>
 
 <div id="modalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
   <form id="modalForm" class="modal-card">
@@ -1080,6 +1105,34 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
     if (data.exitCode !== 0) out.textContent += "[exit " + data.exitCode + "]\\n";
     out.scrollTop = out.scrollHeight;
     await Promise.all([loadNotes(), loadChanges()]);
+  };
+
+  // Connect AI Agent (MCP) Modal
+  let cachedMcpConfig = null;
+  $("btnMcp").onclick = async () => {
+    const res = await api("/__sshell/mcp-config");
+    if (!res.ok) {
+      showToast("Could not load MCP config");
+      return;
+    }
+    cachedMcpConfig = await res.json();
+    $("mcpStdioPre").textContent = JSON.stringify(cachedMcpConfig.stdioConfig, null, 2);
+    $("mcpHttpPre").textContent = JSON.stringify(cachedMcpConfig.httpConfig, null, 2);
+    $("mcpBackdrop").classList.remove("hidden");
+  };
+  $("mcpClose").onclick = () => $("mcpBackdrop").classList.add("hidden");
+  $("mcpBackdrop").onclick = (e) => {
+    if (e.target === $("mcpBackdrop")) $("mcpBackdrop").classList.add("hidden");
+  };
+  $("btnCopyStdioMcp").onclick = async () => {
+    if (!cachedMcpConfig) return;
+    await navigator.clipboard?.writeText(JSON.stringify(cachedMcpConfig.stdioConfig, null, 2)).catch(() => {});
+    showToast("Copied stdio MCP config");
+  };
+  $("btnCopyHttpMcp").onclick = async () => {
+    if (!cachedMcpConfig) return;
+    await navigator.clipboard?.writeText(JSON.stringify(cachedMcpConfig.httpConfig, null, 2)).catch(() => {});
+    showToast("Copied HTTP MCP config");
   };
 
   // Quit App
