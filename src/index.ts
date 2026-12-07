@@ -8,12 +8,15 @@ export {
   type PortForward,
 } from "./backend/forward.js";
 export {
+  createNetDevice,
+  resolveNetworkMode,
   SandboxSession,
   type ExtraMount,
   type SandboxSessionOptions,
 } from "./backend/session.js";
 export type {
   DistroName,
+  NetworkMode,
   SandboxBackend,
   SandboxOptions,
 } from "./backend/types.js";

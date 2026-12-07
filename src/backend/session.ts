@@ -9,6 +9,8 @@ import {
   defaultCacheDir,
   directBackend,
   fetchDistro,
+  NetStack,
+  policyBackend,
   RELEASE_REPO,
   type CommandsOption,
   type ExecOptions,
@@ -21,6 +23,8 @@ import {
   type KernelSource,
   type Mount,
   type MountOptions,
+  type NetBackend,
+  type NetDevice,
   type PipeOptions,
   type Pty,
   type PtyOptions,
@@ -30,7 +34,7 @@ import unkernelPkg from "unkernel/package.json" with { type: "json" };
 import type { OverlayFs } from "../fs/overlay-fs.js";
 import { GUEST_WORK_DIR } from "../utils/paths.js";
 import { forwardPort, type PortForward } from "./forward.js";
-import type { DistroName } from "./types.js";
+import type { DistroName, NetworkMode } from "./types.js";
 
 export interface ExtraMount {
   guestPath: string;
@@ -40,10 +44,71 @@ export interface ExtraMount {
 
 export interface SandboxSessionOptions {
   distro: DistroName;
-  enableNet: boolean;
-  fs: OverlayFs;
+  /** Network isolation mode: "none" (default), "local" (host loopback only), or "full" (internet). */
+  netMode?: NetworkMode;
+  /** Legacy boolean alias: true -> "full", false -> "none". */
+  enableNet?: boolean;
+  /** Optional Copy-on-Write OverlayFs mounted at `mountPoint` (omit for full isolation / --no-mount). */
+  fs?: OverlayFs;
+  /** Guest path where `fs` is mounted when provided (defaults to "/work"). */
+  mountPoint?: string;
   extraMounts?: ExtraMount[];
   commands?: CommandsOption;
+}
+
+export function resolveNetworkMode(options: {
+  netMode?: NetworkMode;
+  enableNet?: boolean;
+}): NetworkMode {
+  if (options.netMode) return options.netMode;
+  return options.enableNet ? "full" : "none";
+}
+
+/**
+ * Construct the unkernel network device matching `mode`:
+ * - "none":  undefined (guest has no eth0)
+ * - "local": NetStack with hostLoopback=true + policyBackend allowing ONLY 127.0.0.1
+ *            and resolving host.sshell.local / host.docker.internal -> 10.0.2.2
+ *            while blocking all external IPs and external DNS queries
+ * - "full":  directBackend() (full internet access via host sockets)
+ */
+export function createNetDevice(
+  mode: NetworkMode,
+): NetDevice | NetBackend | undefined {
+  if (mode === "none") return undefined;
+  if (mode === "full") return directBackend();
+
+  // mode === "local": host machine loopback only, zero internet/LAN access
+  const inner = directBackend();
+  const gated = policyBackend(inner, ({ host }) => host === "127.0.0.1", {
+    sniff: {},
+  });
+
+  const localBackend: NetBackend = {
+    connect: (addr, ev) => gated.connect(addr, ev),
+    ...(gated.udp ? { udp: (addr, ev) => gated.udp!(addr, ev) } : {}),
+    async lookup(name: string): Promise<string[]> {
+      const normalized = name.toLowerCase().replace(/\.$/, "");
+      if (
+        normalized === "host.sshell.local" ||
+        normalized === "host.docker.internal" ||
+        normalized === "host.local"
+      ) {
+        return ["10.0.2.2"];
+      }
+      const err = new Error(
+        `External DNS blocked in --net=local mode: ${name}`,
+      ) as Error & { code: string };
+      err.code = "ENOTFOUND";
+      throw err;
+    },
+    close: () => gated.close(),
+  };
+
+  return new NetStack({
+    backend: localBackend,
+    hostLoopback: true,
+  });
 }
 
 function isSeaRuntime(): boolean {
@@ -151,8 +216,10 @@ function createDistroProgressHandler(): {
  */
 export class SandboxSession {
   readonly vm: KernelInstance;
-  readonly fs: OverlayFs;
+  readonly fs: OverlayFs | undefined;
+  readonly mountPoint: string | undefined;
   readonly distro: DistroName;
+  readonly netMode: NetworkMode;
   readonly enableNet: boolean;
   private readonly mounts: Mount[] = [];
   private readonly forwards: PortForward[] = [];
@@ -160,14 +227,17 @@ export class SandboxSession {
 
   private constructor(
     vm: KernelInstance,
-    overlay: OverlayFs,
+    overlay: OverlayFs | undefined,
+    mountPoint: string | undefined,
     distro: DistroName,
-    enableNet: boolean,
+    netMode: NetworkMode,
   ) {
     this.vm = vm;
     this.fs = overlay;
+    this.mountPoint = mountPoint;
     this.distro = distro;
-    this.enableNet = enableNet;
+    this.netMode = netMode;
+    this.enableNet = netMode !== "none";
   }
 
   static async start(options: SandboxSessionOptions): Promise<SandboxSession> {
@@ -195,25 +265,32 @@ export class SandboxSession {
       }
     }
 
+    const netMode = resolveNetworkMode(options);
+    const netDevice = createNetDevice(netMode);
     const kernelSource = resolveKernelSource();
     const vm = await createKernel({
       ...(kernelSource ? { kernel: kernelSource } : {}),
       distro: distroPath,
-      // Offline by default: omit net unless explicitly enabled
-      ...(options.enableNet ? { net: directBackend() } : {}),
+      ...(netDevice ? { net: netDevice } : {}),
       ...(options.commands ? { commands: options.commands } : {}),
     });
 
+    const mountPoint = options.fs
+      ? (options.mountPoint ?? GUEST_WORK_DIR)
+      : undefined;
     const session = new SandboxSession(
       vm,
       options.fs,
+      mountPoint,
       options.distro,
-      options.enableNet,
+      netMode,
     );
 
     try {
-      const workMount = await vm.mount(GUEST_WORK_DIR, options.fs);
-      session.mounts.push(workMount);
+      if (options.fs && mountPoint) {
+        const workMount = await vm.mount(mountPoint, options.fs);
+        session.mounts.push(workMount);
+      }
 
       if (options.extraMounts) {
         for (const extra of options.extraMounts) {
@@ -234,9 +311,10 @@ export class SandboxSession {
     args: readonly string[] = [],
     opts: ExecOptions = {},
   ): Promise<ExecResult<string>> {
+    const cwd = opts.cwd ?? this.mountPoint;
     return await this.vm.exec(file, args, {
       ...opts,
-      cwd: opts.cwd ?? GUEST_WORK_DIR,
+      ...(cwd ? { cwd } : {}),
       encoding: "utf8",
     });
   }
@@ -246,10 +324,11 @@ export class SandboxSession {
     args?: readonly string[],
     opts: PtyOptions = {},
   ): Promise<Pty> {
+    const cwd = opts.cwd ?? this.mountPoint;
     return await this.vm.spawn(file, args, {
       ...opts,
       pty: true,
-      cwd: opts.cwd ?? GUEST_WORK_DIR,
+      ...(cwd ? { cwd } : {}),
     });
   }
 
@@ -258,10 +337,11 @@ export class SandboxSession {
     args: readonly string[] = [],
     opts: Omit<PipeOptions, "pty"> = {},
   ): Promise<Subprocess> {
+    const cwd = opts.cwd ?? this.mountPoint;
     return await this.vm.spawn(file, args, {
       ...opts,
       pty: false,
-      cwd: opts.cwd ?? GUEST_WORK_DIR,
+      ...(cwd ? { cwd } : {}),
     });
   }
 
@@ -313,6 +393,9 @@ export class SandboxSession {
    * immediately.
    */
   async switchWorkdir(newHostDir: string): Promise<string> {
+    if (!this.fs) {
+      throw new Error("Cannot switch workdir when running in --no-mount mode");
+    }
     const resolved = path.resolve(newHostDir);
     const stat = await fsp.stat(resolved);
     if (!stat.isDirectory()) {

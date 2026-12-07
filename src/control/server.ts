@@ -109,9 +109,11 @@ export async function startControlServer(
     }
   };
 
-  const unsubscribeFs = session.fs.onChange((event) => {
-    broadcastEvent("fs-change", event);
-  });
+  const unsubscribeFs = session.fs
+    ? session.fs.onChange((event) => {
+        broadcastEvent("fs-change", event);
+      })
+    : () => {};
 
   const heartbeat = setInterval(() => {
     for (const client of sseClients) {
@@ -180,12 +182,14 @@ export async function startControlServer(
 
       try {
         if (method === "GET" && urlObj.pathname === "/__sshell/status") {
-          const changes = await session.fs.collectChanges();
+          const changes = session.fs ? await session.fs.collectChanges() : [];
           sendJson(res, 200, {
             distro: session.distro,
-            workdir: session.fs.hostDir,
+            workdir: session.fs?.hostDir ?? null,
+            mounted: Boolean(session.fs),
+            netMode: session.netMode,
             enableNet: session.enableNet,
-            stats: session.fs.getStats(),
+            stats: session.fs?.getStats() ?? null,
             forwards: session.getActiveForwards(),
             changeCount: changes.length,
           });
@@ -193,10 +197,21 @@ export async function startControlServer(
         }
 
         if (method === "GET" && urlObj.pathname === "/__sshell/changes") {
+          if (!session.fs) {
+            sendJson(res, 200, {
+              workdir: null,
+              mounted: false,
+              stats: null,
+              conflicts: [],
+              changes: [],
+            });
+            return;
+          }
           const changes = await session.fs.collectChanges();
           const conflicts = await session.fs.detectHostConflicts(changes);
           sendJson(res, 200, {
             workdir: session.fs.hostDir,
+            mounted: true,
             stats: session.fs.getStats(),
             conflicts,
             changes: changes.map((c) => ({
@@ -218,6 +233,14 @@ export async function startControlServer(
         }
 
         if (method === "GET" && urlObj.pathname === "/__sshell/diff") {
+          if (!session.fs) {
+            sendJson(res, 200, {
+              summary: "No host directory mounted (--no-mount).",
+              diff: "",
+              count: 0,
+            });
+            return;
+          }
           const targetPath = urlObj.searchParams.get("path");
           const allChanges = await session.fs.collectChanges();
           const filtered = targetPath
@@ -237,7 +260,9 @@ export async function startControlServer(
             "Cache-Control": "no-cache, no-transform",
             Connection: "keep-alive",
           });
-          res.write(`event: ready\ndata: ${JSON.stringify({ workdir: session.fs.hostDir })}\n\n`);
+          res.write(
+            `event: ready\ndata: ${JSON.stringify({ workdir: session.fs?.hostDir ?? null })}\n\n`,
+          );
           sseClients.add(res);
           req.on("close", () => {
             sseClients.delete(res);
@@ -246,6 +271,12 @@ export async function startControlServer(
         }
 
         if (method === "POST" && urlObj.pathname === "/__sshell/commit") {
+          if (!session.fs) {
+            sendJson(res, 400, {
+              error: "No host directory mounted (--no-mount).",
+            });
+            return;
+          }
           const raw = await readRequestBody(req);
           const body = raw.byteLength
             ? (JSON.parse(raw.toString("utf8")) as {
@@ -281,6 +312,12 @@ export async function startControlServer(
         }
 
         if (method === "POST" && urlObj.pathname === "/__sshell/discard") {
+          if (!session.fs) {
+            sendJson(res, 400, {
+              error: "No host directory mounted (--no-mount).",
+            });
+            return;
+          }
           const raw = await readRequestBody(req);
           const body = raw.byteLength
             ? (JSON.parse(raw.toString("utf8")) as { path?: string })
@@ -325,6 +362,12 @@ export async function startControlServer(
         }
 
         if (method === "POST" && urlObj.pathname === "/__sshell/pick-folder") {
+          if (!session.fs) {
+            sendJson(res, 400, {
+              error: "Cannot switch folder when running in --no-mount mode",
+            });
+            return;
+          }
           const raw = await readRequestBody(req);
           const body = raw.byteLength
             ? (JSON.parse(raw.toString("utf8")) as { force?: boolean })
@@ -354,6 +397,12 @@ export async function startControlServer(
         }
 
         if (method === "POST" && urlObj.pathname === "/__sshell/switch-workdir") {
+          if (!session.fs) {
+            sendJson(res, 400, {
+              error: "Cannot switch workdir when running in --no-mount mode",
+            });
+            return;
+          }
           const raw = await readRequestBody(req);
           const body = raw.byteLength
             ? (JSON.parse(raw.toString("utf8")) as {
@@ -520,7 +569,9 @@ export async function startControlServer(
     sendJson(res, 200, {
       name: "sshell",
       status: "running",
-      workdir: session.fs.hostDir,
+      workdir: session.fs?.hostDir ?? null,
+      mounted: Boolean(session.fs),
+      netMode: session.netMode,
       endpoints: [
         "GET /__sshell/status",
         "GET /__sshell/changes",
@@ -561,7 +612,7 @@ export async function startControlServer(
         url,
         mcpUrl,
         token,
-        workdir: session.fs.hostDir,
+        workdir: session.fs?.hostDir ?? "(none)",
         distro: session.distro,
         startedAt: new Date().toISOString(),
       },

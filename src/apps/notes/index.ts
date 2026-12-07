@@ -2,8 +2,11 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { MemoryFs } from "unkernel";
-import { SandboxSession } from "../../backend/session.js";
-import type { DistroName } from "../../backend/types.js";
+import {
+  resolveNetworkMode,
+  SandboxSession,
+} from "../../backend/session.js";
+import type { DistroName, NetworkMode } from "../../backend/types.js";
 import {
   startControlServer,
   type ControlServer,
@@ -55,7 +58,8 @@ export async function ensureDefaultNotesDir(): Promise<string> {
 export interface NotesAppOptions {
   workdir: string;
   distro: DistroName;
-  enableNet: boolean;
+  netMode?: NetworkMode;
+  enableNet?: boolean;
   /** Host localhost port (defaults to 4321 with automatic fallback if busy; pass 0 for ephemeral) */
   port?: number;
   /** Skip automatically launching the native window / browser */
@@ -98,9 +102,10 @@ export async function startNotesApp(
   appFs.writeFile("/icon-192.png", generateAppIconPng(192), { mode: 0o644 });
   appFs.writeFile("/icon-512.png", generateAppIconPng(512), { mode: 0o644 });
 
+  const netMode = resolveNetworkMode(options);
   const session = await SandboxSession.start({
     distro: options.distro,
-    enableNet: options.enableNet,
+    netMode,
     fs: overlay,
     extraMounts: [
       {
@@ -201,6 +206,14 @@ export async function runNotesAppCli(options: NotesAppOptions): Promise<number> 
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
 
+  const netMode = resolveNetworkMode(options);
+  const netLabel =
+    netMode === "full"
+      ? "full (internet enabled)"
+      : netMode === "local"
+        ? "local (host 10.0.2.2 only)"
+        : "none (offline, vsock only)";
+
   let launched: LaunchResult | undefined;
   try {
     process.stdout.write(
@@ -208,8 +221,8 @@ export async function runNotesAppCli(options: NotesAppOptions): Promise<number> 
         `  App URL:  ${app.server.launchUrl}\n` +
         `  PWA URL:  ${app.server.url}/\n` +
         `  MCP URL:  ${app.server.mcpUrl} (or run "sshell mcp --attach")\n` +
-        `  Workdir:  ${app.session.fs.hostDir} (Copy-on-Write protected)\n` +
-        `  Network:  ${options.enableNet ? "enabled" : "offline (vsock only)"}\n` +
+        `  Workdir:  ${app.session.fs!.hostDir} (Copy-on-Write protected)\n` +
+        `  Network:  ${netLabel}\n` +
         `  Close the app window, click Quit, or press Ctrl+C to stop.\n`,
     );
 
