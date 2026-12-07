@@ -176,7 +176,7 @@ describe("premade launch presets", () => {
     "executes preset setup steps inside a live Alpine VM without polluting mounted /work",
     async () => {
       const hostDir = await fsp.mkdtemp(
-        path.join(os.tmpdir(), "sshell-preset-live-"),
+        path.join(os.tmpdir(), "vesyx-preset-live-"),
       );
       const overlay = new OverlayFs(hostDir);
       const session = await SandboxSession.start({

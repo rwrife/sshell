@@ -6,13 +6,13 @@ export interface ControlServerOptions {
     port?: number;
     /** Optional guest HTTP port to proxy non-control routes to over vsock */
     guestPort?: number;
-    /** Optional app label stored in ~/.sshell/session.json */
+    /** Optional app label stored in ~/.vesyx/session.json */
     appName?: string;
-    /** Register this live server in ~/.sshell/session.json so `sshell mcp` can attach */
+    /** Register this live server in ~/.vesyx/session.json so `vesyx mcp` can attach */
     registerSession?: boolean;
     /** Optional custom directory for session.json (primarily for tests) */
     sessionDir?: string;
-    /** Optional callback triggered when POST /__sshell/shutdown is invoked */
+    /** Optional callback triggered when POST /__vesyx/shutdown is invoked */
     onShutdownRequested?: () => void;
     /** Optional guard for managed VM shutdown; throw to leave the VM running. */
     beforeShutdown?: (discard: boolean) => Promise<void>;
@@ -29,7 +29,7 @@ export interface ControlServer {
     readonly token: string;
     /** Base URL on 127.0.0.1 without token */
     readonly url: string;
-    /** Streamable HTTP MCP endpoint URL (`<url>/__sshell/mcp`) */
+    /** Streamable HTTP MCP endpoint URL (`<url>/__vesyx/mcp`) */
     readonly mcpUrl: string;
     /** Authenticated launch URL for opening in a native app window / browser */
     readonly launchUrl: string;
@@ -38,8 +38,8 @@ export interface ControlServer {
 /**
  * Start a localhost-only Host Control & App Proxy server.
  *
- * - Control endpoints under `/__sshell/*` require the per-session secret token
- *   (via Bearer header, `X-SShell-Token`, query `?token=`, or SameSite=Strict cookie).
+ * - Control endpoints under `/__vesyx/*` require the per-session secret token
+ *   (via Bearer header, `X-Vesyx-Token`, query `?token=`, or SameSite=Strict cookie).
  * - When `guestPort` is set, all other routes are proxied straight into the
  *   isolated Linux guest over `vsock` (`vm.fetch`) with zero host network required.
  */

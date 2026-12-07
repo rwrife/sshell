@@ -1,5 +1,5 @@
 /**
- * Public SDK for building isolated, native-feeling applications on top of sshell.
+ * Public SDK for building isolated, native-feeling applications on top of vesyx.
  */
 export { forwardPort, parseForwardSpec, } from "./backend/forward.js";
 export { createNetDevice, DEFAULT_VM_CPUS, DEFAULT_VM_MEMORY_MIB, MAX_VM_CPUS, MAX_VM_MEMORY_MIB, MIN_VM_MEMORY_MIB, parseCpuCount, parseMemoryMiB, resolveNetworkMode, SandboxSession, } from "./backend/session.js";
@@ -13,7 +13,7 @@ export { startControlServer, } from "./control/server.js";
 export { clearActiveSession, getSessionFilePath, readActiveSession, writeActiveSession, } from "./control/session-file.js";
 export { applyPresetsToSession, findPreset, formatPresetsList, LAUNCH_PRESETS, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
 export { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, planPresetLayers, resolveOrBuildPresetLayer, } from "./presets/layer-cache.js";
-export { installDesktopApp, installNotesDesktopApp, resolveSshellLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, } from "./setup/install.js";
+export { installDesktopApp, installNotesDesktopApp, resolveVesyxLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, } from "./setup/install.js";
 export { pickHostFolder } from "./utils/dialog.js";
 export { generateAppIconIcns, generateAppIconIco } from "./utils/icons.js";
 export { openNativeAppWindow, } from "./utils/launcher.js";

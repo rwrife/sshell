@@ -140,7 +140,7 @@ export declare function handleMcpMessage(session: SandboxSession, req: JsonRpcRe
  */
 export declare function runMcpServer(session: SandboxSession): Promise<void>;
 export interface McpBridgeOptions {
-    /** Explicit live server MCP URL (e.g. http://127.0.0.1:4321/__sshell/mcp) */
+    /** Explicit live server MCP URL (e.g. http://127.0.0.1:4321/__vesyx/mcp) */
     mcpUrl?: string;
     /** Explicit Bearer token for the live server */
     token?: string;
@@ -148,14 +148,14 @@ export interface McpBridgeOptions {
     sessionDir?: string;
 }
 /**
- * Forward a single JSON-RPC request to a live running sshell Control Server's
- * Streamable HTTP `/__sshell/mcp` endpoint (auto-discovering `~/.sshell/session.json`
+ * Forward a single JSON-RPC request to a live running vesyx Control Server's
+ * Streamable HTTP `/__vesyx/mcp` endpoint (auto-discovering `~/.vesyx/session.json`
  * when no explicit URL/token is provided).
  */
 export declare function forwardMcpToLiveSession(req: JsonRpcRequest, options?: McpBridgeOptions): Promise<JsonRpcResponse | null>;
 /**
  * Stdio-to-HTTP MCP bridge: allows any stdio MCP client (Claude Desktop,
- * Cursor, Antigravity, Codex) to talk directly to a live running SShell Notes
- * or `sshell serve` VM, dynamically following `~/.sshell/session.json`.
+ * Cursor, Antigravity, Codex) to talk directly to a live running Vesyx Notes
+ * or `vesyx serve` VM, dynamically following `~/.vesyx/session.json`.
  */
 export declare function runMcpBridge(options?: McpBridgeOptions): Promise<void>;

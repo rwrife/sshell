@@ -59,7 +59,7 @@ export declare function resolveNetworkMode(options: {
  * Construct the unkernel network device matching `mode`:
  * - "none":  undefined (guest has no eth0)
  * - "local": NetStack with hostLoopback=true + policyBackend allowing ONLY 127.0.0.1
- *            and resolving host.sshell.local / host.docker.internal -> 10.0.2.2
+ *            and resolving host.vesyx.local / host.docker.internal -> 10.0.2.2
  *            while blocking all external IPs and external DNS queries
  * - "full":  directBackend() (full internet access via host sockets)
  */

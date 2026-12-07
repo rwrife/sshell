@@ -10,9 +10,9 @@ export interface ActiveSessionRecord {
 }
 export declare function getSessionFilePath(baseDir?: string): string;
 /**
- * Record the currently running sshell desktop app / control server in an
- * owner-only file (`~/.sshell/session.json`, mode 0600) so external local MCP
- * clients (`sshell mcp`) can auto-discover and attach to the live sandbox VM.
+ * Record the currently running vesyx desktop app / control server in an
+ * owner-only file (`~/.vesyx/session.json`, mode 0600) so external local MCP
+ * clients (`vesyx mcp`) can auto-discover and attach to the live sandbox VM.
  */
 export declare function writeActiveSession(record: ActiveSessionRecord, baseDir?: string): Promise<string>;
 /**
@@ -20,6 +20,6 @@ export declare function writeActiveSession(record: ActiveSessionRecord, baseDir?
  */
 export declare function readActiveSession(baseDir?: string): Promise<ActiveSessionRecord | null>;
 /**
- * Remove `~/.sshell/session.json` only if it still points to `ownerPid`.
+ * Remove `~/.vesyx/session.json` only if it still points to `ownerPid`.
  */
 export declare function clearActiveSession(ownerPid?: number, baseDir?: string): Promise<void>;

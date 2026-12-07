@@ -141,7 +141,7 @@ export async function validateSymlinkTarget(hostDir, relPath, symlinkTarget) {
 export async function atomicWriteFile(targetPath, content, mode) {
     const dir = path.dirname(targetPath);
     await fsp.mkdir(dir, { recursive: true });
-    const tmpName = `.sshell-tmp-${crypto.randomBytes(8).toString("hex")}`;
+    const tmpName = `.vesyx-tmp-${crypto.randomBytes(8).toString("hex")}`;
     const tmpPath = path.join(dir, tmpName);
     try {
         await fsp.writeFile(tmpPath, content);
@@ -171,7 +171,7 @@ async function atomicWriteSymlink(targetPath, symlinkTarget) {
         await fsp.symlink(symlinkTarget, targetPath);
         return;
     }
-    const tmpName = `.sshell-tmp-${crypto.randomBytes(8).toString("hex")}`;
+    const tmpName = `.vesyx-tmp-${crypto.randomBytes(8).toString("hex")}`;
     const tmpPath = path.join(dir, tmpName);
     try {
         await fsp.symlink(symlinkTarget, tmpPath);

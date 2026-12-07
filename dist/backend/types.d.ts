@@ -5,7 +5,7 @@ export type DistroName = "alpine" | "debian";
 /**
  * Guest networking isolation mode:
  * - "none"  : No network interface at all (offline default)
- * - "local" : Host loopback ONLY via gateway 10.0.2.2 / host.sshell.local (internet & external DNS blocked)
+ * - "local" : Host loopback ONLY via gateway 10.0.2.2 / host.vesyx.local (internet & external DNS blocked)
  * - "full"  : Full internet access through host sockets
  */
 export type NetworkMode = "none" | "local" | "full";

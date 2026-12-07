@@ -17,7 +17,7 @@ import {
 describe("distro-aware layer planning & cache CLI flags", () => {
   it("produces distinct layer IDs and directories per distro (alpine vs debian)", () => {
     const claude = resolvePresets(["claude"]);
-    const cacheDir = "/tmp/sshell-test-cache";
+    const cacheDir = "/tmp/vesyx-test-cache";
 
     const alpineLayers = planPresetLayers("alpine", claude, { cacheDir });
     const debianLayers = planPresetLayers("debian", claude, { cacheDir });
@@ -43,7 +43,7 @@ describe("distro-aware layer planning & cache CLI flags", () => {
   });
 
   it("shares common base layers across presets on the same distro and deduplicates combined presets", () => {
-    const cacheDir = "/tmp/sshell-test-cache";
+    const cacheDir = "/tmp/vesyx-test-cache";
 
     // On Debian, codex, antigravity, and copilot share BOTH Layer 1 (git/curl) and Layer 2 (Node bootstrap)
     const codexLayers = planPresetLayers("debian", resolvePresets(["codex"]), {
@@ -83,7 +83,7 @@ describe("distro-aware layer planning & cache CLI flags", () => {
     expect(combined[2].parentId).toBe(claudeOnly[1].id);
   });
 
-  it("parses --no-cache, --rebuild-cache, and `sshell cache` subcommands", () => {
+  it("parses --no-cache, --rebuild-cache, and `vesyx cache` subcommands", () => {
     const noCache = parseCliArgs(["--preset", "claude", "--no-cache"]);
     expect(noCache.useCache).toBe(false);
     expect(noCache.rebuildCache).toBe(false);
@@ -113,7 +113,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
     "builds cached ext4 layers once, shares them concurrently across VMs read-only, chains incremental layers, and clears per distro",
     async () => {
       const tmpRoot = await fsp.mkdtemp(
-        path.join(os.tmpdir(), "sshell-layer-cache-test-"),
+        path.join(os.tmpdir(), "vesyx-layer-cache-test-"),
       );
       const cacheDir = path.join(tmpRoot, "layers");
       const hostWorkdir = path.join(tmpRoot, "work");

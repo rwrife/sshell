@@ -48,6 +48,7 @@ describe("network manifest parsing", () => {
     [{ version: 1, services: { a: { bogus: 1 } } }, /unknown field "bogus"/],
     [{ version: 1, services: { a: { networks: ["nope"] } } }, /unknown network/],
     [{ version: 1, services: { host: {} } }, /reserved/],
+    [{ version: 1, services: { vesyx: {} } }, /reserved/],
     [{ version: 1, services: { a: { egress: "lan" } } }, /egress/],
     [
       {
@@ -102,14 +103,14 @@ describe("network policy", () => {
 
   it("scopes service DNS to shared networks", () => {
     expect(policy.resolveInternal("web", "db")).toEqual(["10.89.0.11"]);
-    expect(policy.resolveInternal("web", "db.backend.sshell.internal")).toEqual([
+    expect(policy.resolveInternal("web", "db.backend.vesyx.internal")).toEqual([
       "10.89.0.11",
     ]);
     expect(policy.resolveInternal("tool", "db")).toBeNull();
     expect(policy.resolveInternal("tool", "nosuch")).toBeNull();
     expect(policy.resolveInternal("web", "example.com")).toBeUndefined();
-    expect(policy.resolveInternal("web", "host.sshell.internal")).toEqual(["10.0.2.2"]);
-    expect(policy.resolveInternal("db", "host.sshell.internal")).toBeNull();
+    expect(policy.resolveInternal("web", "host.vesyx.internal")).toEqual(["10.0.2.2"]);
+    expect(policy.resolveInternal("db", "host.vesyx.internal")).toBeNull();
   });
 
   it("applies egress ceilings for host and external traffic", () => {
@@ -165,7 +166,7 @@ describe("network policy", () => {
   });
 });
 
-describe("sshell network CLI", () => {
+describe("vesyx network CLI", () => {
   const example = (name: string) =>
     path.join(__dirname, "..", "examples", "networks", `${name}.network.json`);
 
@@ -264,7 +265,7 @@ describe("live managed network group", () => {
           (await s.exec("/bin/sh", ["-c", `${waitEth}; ${cmd}`])).stdout;
 
         expect(await sh(web, "nc -w 3 db 5432 </dev/null")).toContain("db-ok");
-        expect(await sh(web, "nc -w 3 db.backend.sshell.internal 5432 </dev/null")).toContain("db-ok");
+        expect(await sh(web, "nc -w 3 db.backend.vesyx.internal 5432 </dev/null")).toContain("db-ok");
         // Allowed by db's ingress list but not by the network's connection rules.
         expect(await sh(web, "nc -w 2 db 6000 </dev/null || echo DENIED")).toContain("DENIED");
         // db can resolve web, but the network only allows web -> db.

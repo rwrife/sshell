@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="assets/hero.jpg" alt="Vesyx — Instant Linux. Isolated execution." width="100%" />
-</p>
+<h1 align="center">Vesyx</h1>
 
 <h3 align="center">A disposable Linux sandbox for your folder. Nothing touches your disk until you say so.</h3>
 
@@ -35,12 +33,17 @@ exactly what changed and choose whether to keep it.
 
 ## ⚡ Quick start
 
-Vesyx (formerly `sshell`) supports `vesyx` and its short alias `ves`. Existing runtime data, cache paths, desktop launchers, environment variables, and MCP/HTTP endpoints remain compatible. Update scripts and MCP executable references from `sshell` to `vesyx`. The repository retains its existing install URL during the transition.
+The CLI is available as `vesyx` or its short alias `ves`.
+
+Runtime state uses `~/.vesyx/`, preset layers use `~/.cache/vesyx/`, environment
+variables use the `VESYX_` prefix, and control endpoints use `/__vesyx/`.
+Update integrations and reinstall desktop launchers when upgrading from a
+previously branded installation; existing state is not automatically migrated.
 
 Requires **Node.js 24+** (`node -v`).
 
 ```sh
-npm install -g github:rwrife/sshell
+npm install -g vesyx
 cd ~/some/project
 vesyx --no-net
 ```

@@ -23,7 +23,7 @@ function execFileText(
  * directory path, or `null` if cancelled or unavailable.
  */
 export async function pickHostFolder(
-  promptText = "Choose a folder for SShell Notes",
+  promptText = "Choose a folder for Vesyx Notes",
   initialDir?: string,
 ): Promise<string | null> {
   if (process.platform === "darwin") {

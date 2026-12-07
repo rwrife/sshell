@@ -69,14 +69,14 @@ describe("port forward & subcommand CLI parsing", () => {
       "--net",
       "--attach",
       "--url",
-      "http://127.0.0.1:4321/__sshell/mcp",
+      "http://127.0.0.1:4321/__vesyx/mcp",
       "--token",
       "secret",
     ]);
     expect(mcpOpts.mode).toBe("mcp");
     expect(mcpOpts.enableNet).toBe(true);
     expect(mcpOpts.attach).toBe(true);
-    expect(mcpOpts.mcpUrl).toBe("http://127.0.0.1:4321/__sshell/mcp");
+    expect(mcpOpts.mcpUrl).toBe("http://127.0.0.1:4321/__vesyx/mcp");
     expect(mcpOpts.mcpToken).toBe("secret");
   });
 });
@@ -86,7 +86,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
   let app: RunningNotesApp | undefined;
 
   beforeEach(async () => {
-    hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-notes-e2e-"));
+    hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-notes-e2e-"));
     await fsp.writeFile(
       path.join(hostDir, "welcome.md"),
       "# Host Welcome\n\nExisting note on host disk.\n",
@@ -109,7 +109,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
     "boots real offline Linux VM, serves Note Taker over vsock, enforces CoW, commits selectively, and serves MCP tools",
     async () => {
       const sessionDir = await fsp.mkdtemp(
-        path.join(os.tmpdir(), "sshell-session-reg-"),
+        path.join(os.tmpdir(), "vesyx-session-reg-"),
       );
       try {
         app = await startNotesApp({
@@ -128,8 +128,8 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         expect(active?.mcpUrl).toBe(app.server.mcpUrl);
         expect(active?.token).toBe(app.server.token);
 
-        // External MCP client talks to the live Note Taker VM over HTTP /__sshell/mcp
-        // using only session.json auto-discovery (exactly what `sshell mcp --attach` does)
+        // External MCP client talks to the live Note Taker VM over HTTP /__vesyx/mcp
+        // using only session.json auto-discovery (exactly what `vesyx mcp --attach` does)
         const bridgeInit = await forwardMcpToLiveSession(
           { jsonrpc: "2.0", id: 101, method: "initialize" },
           { sessionDir },
@@ -137,7 +137,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         expect(
           (bridgeInit?.result as { serverInfo: { name: string } }).serverInfo
             .name,
-        ).toBe("sshell");
+        ).toBe("vesyx");
 
         const bridgeTools = await forwardMcpToLiveSession(
           { jsonrpc: "2.0", id: 102, method: "tools/list" },
@@ -176,7 +176,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         expect(await agentNoteRes.text()).toContain("Written over local MCP.");
 
         // MCP config endpoint returns copyable stdio + HTTP snippets
-        const mcpCfgRes = await fetch(`${app.server.url}/__sshell/mcp-config`, {
+        const mcpCfgRes = await fetch(`${app.server.url}/__vesyx/mcp-config`, {
           headers: { Authorization: `Bearer ${app.server.token}` },
         });
         expect(mcpCfgRes.status).toBe(200);
@@ -185,9 +185,30 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
           stdioConfig: unknown;
           httpConfig: unknown;
         };
-        expect(mcpCfg.mcpUrl).toContain("/__sshell/mcp");
-        expect(mcpCfg.stdioConfig).toBeTruthy();
-        expect(mcpCfg.httpConfig).toBeTruthy();
+        expect(mcpCfg.mcpUrl).toContain("/__vesyx/mcp");
+        expect(mcpCfg.stdioConfig).toEqual({
+          mcpServers: {
+            vesyx: { command: "vesyx", args: ["mcp", "--attach"] },
+          },
+        });
+        expect(mcpCfg.httpConfig).toEqual({
+          mcpServers: {
+            vesyx: {
+              url: app.server.mcpUrl,
+              headers: { Authorization: `Bearer ${app.server.token}` },
+            },
+          },
+        });
+        const statusUrl = `${app.server.url}/__vesyx/status`;
+        expect((await fetch(statusUrl, {
+          headers: { "X-Vesyx-Token": app.server.token },
+        })).status).toBe(200);
+        const launchRes = await fetch(app.server.launchUrl, { redirect: "manual" });
+        expect(launchRes.status).toBe(302);
+        expect(launchRes.headers.get("set-cookie")).toContain("vesyx_token=");
+        expect((await fetch(statusUrl, {
+          headers: { Cookie: `vesyx_token=${encodeURIComponent(app.server.token)}` },
+        })).status).toBe(200);
 
         // Clean up agent-draft.md before continuing remaining assertions
         await forwardMcpToLiveSession(
@@ -215,7 +236,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       const htmlRes = await fetch(`${base}/`);
       expect(htmlRes.status).toBe(200);
       const html = await htmlRes.text();
-      expect(html).toContain("SShell Notes");
+      expect(html).toContain("Vesyx Notes");
       expect(html).toContain("/manifest.webmanifest");
 
       const manifestRes = await fetch(`${base}/manifest.webmanifest`);
@@ -225,7 +246,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         display: string;
         icons: unknown[];
       };
-      expect(manifest.name).toBe("SShell Notes");
+      expect(manifest.name).toBe("Vesyx Notes");
       expect(manifest.display).toBe("standalone");
       expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
 
@@ -260,7 +281,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         `${base}/api/note?path=${encodeURIComponent("ideas/roadmap.md")}`,
         {
           method: "PUT",
-          body: "# Roadmap\n\nBuild native-feeling VM apps with sshell.\n",
+          body: "# Roadmap\n\nBuild native-feeling VM apps with vesyx.\n",
         },
       );
       expect(putRes.status).toBe(200);
@@ -285,11 +306,11 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       expect(hits[0].path).toBe("ideas/roadmap.md");
 
       // 6. Host Control API rejects unauthorized calls
-      const unauthRes = await fetch(`${base}/__sshell/changes`);
+      const unauthRes = await fetch(`${base}/__vesyx/changes`);
       expect(unauthRes.status).toBe(401);
 
       // 7. Authenticated Control API reports the CoW addition & unified diff
-      const changesRes = await fetch(`${base}/__sshell/changes`, {
+      const changesRes = await fetch(`${base}/__vesyx/changes`, {
         headers: authHeaders,
       });
       expect(changesRes.status).toBe(200);
@@ -302,14 +323,14 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
         kind: "added",
       });
 
-      const diffRes = await fetch(`${base}/__sshell/diff`, {
+      const diffRes = await fetch(`${base}/__vesyx/diff`, {
         headers: authHeaders,
       });
       const diffPayload = (await diffRes.json()) as { diff: string };
       expect(diffPayload.diff).toContain("+Build native-feeling VM apps");
 
       // 8. Execute a command inside the live VM via Control API
-      const execRes = await fetch(`${base}/__sshell/exec`, {
+      const execRes = await fetch(`${base}/__vesyx/exec`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ shell: "uname -s" }),
@@ -322,7 +343,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       expect(execPayload.stdout.trim()).toBe("Linux");
 
       // 9. Commit selectively to host disk
-      const commitRes = await fetch(`${base}/__sshell/commit`, {
+      const commitRes = await fetch(`${base}/__vesyx/commit`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ paths: ["ideas/roadmap.md"] }),
@@ -333,7 +354,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       ).toContain("Build native-feeling VM apps");
 
       // Dirty list is now clean
-      const afterCommitRes = await fetch(`${base}/__sshell/changes`, {
+      const afterCommitRes = await fetch(`${base}/__vesyx/changes`, {
         headers: authHeaders,
       });
       const afterCommit = (await afterCommitRes.json()) as { changes: unknown[] };
@@ -347,7 +368,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       const missingRes = await fetch(`${base}/api/note?path=welcome.md`);
       expect(missingRes.status).toBe(404);
 
-      const discardRes = await fetch(`${base}/__sshell/discard`, {
+      const discardRes = await fetch(`${base}/__vesyx/discard`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ path: "welcome.md" }),
@@ -364,7 +385,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
           method: "PUT", body: text,
         })).status).toBe(200);
         expect(await (await fetch(`${base}/api/note?path=welcome.md`)).text()).toBe(text);
-        expect((await fetch(`${base}/__sshell/discard`, {
+        expect((await fetch(`${base}/__vesyx/discard`, {
           method: "POST", headers: authHeaders,
           body: JSON.stringify({ path: "welcome.md" }),
         })).status).toBe(200);
@@ -381,7 +402,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       });
 
       expect((initMsg?.result as { serverInfo: { name: string } }).serverInfo.name).toBe(
-        "sshell",
+        "vesyx",
       );
 
       const mcpExec = await handleMcpMessage(app.session, {
@@ -408,7 +429,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
 
       // 12. Hot-swap workdir via Control API rejects while uncommitted, then succeeds with force
       const secondDir = await fsp.mkdtemp(
-        path.join(os.tmpdir(), "sshell-notes-dir2-"),
+        path.join(os.tmpdir(), "vesyx-notes-dir2-"),
       );
       try {
         await fsp.writeFile(
@@ -416,14 +437,14 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
           "# Second Workspace\n\nSwitched cleanly.\n",
         );
 
-        const blockedSwitch = await fetch(`${base}/__sshell/switch-workdir`, {
+        const blockedSwitch = await fetch(`${base}/__vesyx/switch-workdir`, {
           method: "POST",
           headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify({ path: secondDir }),
         });
         expect(blockedSwitch.status).toBe(409);
 
-        const okSwitch = await fetch(`${base}/__sshell/switch-workdir`, {
+        const okSwitch = await fetch(`${base}/__vesyx/switch-workdir`, {
           method: "POST",
           headers: { ...authHeaders, "Content-Type": "application/json" },
           body: JSON.stringify({ path: secondDir, force: true }),
@@ -451,7 +472,7 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
 // Keep the demo VM tests in one file so Vitest runs them sequentially.
 describe("separate Explorer demo", () => {
   it("browses, edits, previews, moves and deletes inside the VM, then reverts or commits", async () => {
-    const hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-explorer-e2e-"));
+    const hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-explorer-e2e-"));
     let app: RunningExplorerApp | undefined;
     try {
       await fsp.mkdir(path.join(hostDir, "original"));
@@ -467,12 +488,12 @@ describe("separate Explorer demo", () => {
       expect(app.session.memoryMiB).toBe(512);
       const { url: base, token } = app.server;
       const request = (route: string, method = "GET", body?: string) => fetch(base + route, { method, body });
-      const control = (route: string, body: object) => fetch(base + "/__sshell/" + route, {
+      const control = (route: string, body: object) => fetch(base + "/__vesyx/" + route, {
         method: "POST", headers: { Authorization: "Bearer " + token },
         body: JSON.stringify(body),
       });
-      expect(await (await request("/")).text()).toContain("SShell Explorer");
-      expect((await (await request("/manifest.webmanifest")).json()).name).toBe("SShell Explorer");
+      expect(await (await request("/")).text()).toContain("Vesyx Explorer");
+      expect((await (await request("/manifest.webmanifest")).json()).name).toBe("Vesyx Explorer");
       expect((await request("/api/note?path=readme.md", "PUT", "no")).status).toBe(404);
       const list = await (await request("/api/files")).json();
       expect(list).toEqual(expect.arrayContaining([

@@ -6,7 +6,7 @@ import { startSessionWithPresets } from "../backend/unkernel.js";
 import { startControlServer } from "../control/server.js";
 import { OverlayFs } from "../fs/overlay-fs.js";
 import { mergePresetConfigs, resolvePresets } from "../presets/index.js";
-import { resolveSshellLauncherCommand } from "../setup/install.js";
+import { resolveVesyxLauncherCommand } from "../setup/install.js";
 import { attachConsole, InstanceConsole } from "./console.js";
 import {
   instanceDir, listInstances, pidAlive, publicInstance, readInstance,
@@ -25,7 +25,7 @@ export async function instanceRequest(
     throw new Error(`Instance "${record.name}" is ${record.state}. ${record.error ?? ""}`.trim());
   }
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(record.url)) throw new Error("Invalid instance endpoint.");
-  const res = await fetch(`${record.url}/__sshell/${endpoint}`, {
+  const res = await fetch(`${record.url}/__vesyx/${endpoint}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { Authorization: `Bearer ${record.token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -43,7 +43,7 @@ export async function startInstance(opts: CliOptions): Promise<InstanceRecord> {
     workdir: opts.mount ? opts.workdir : undefined,
   });
   const log = await fsp.open(path.join(instanceDir(record.name), "supervisor.log"), "a", 0o600);
-  const launcher = resolveSshellLauncherCommand(["--instance-worker", record.name]);
+  const launcher = resolveVesyxLauncherCommand(["--instance-worker", record.name]);
   const child = spawn(launcher.executable, launcher.args, {
     detached: true,
     windowsHide: true,

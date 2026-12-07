@@ -86,7 +86,7 @@ app.setMainMenu(mainMenu);
 app.setWindowsMenu(winMenu);
 
 ObjC.registerSubclass({
-  name: "SShellWindowDelegate",
+  name: "VesyxWindowDelegate",
   superclass: "NSObject",
   protocols: ["NSWindowDelegate"],
   methods: {
@@ -122,7 +122,7 @@ try {
   win.backgroundColor = $.NSColor.colorWithCalibratedRedGreenBlueAlpha(0.059, 0.067, 0.09, 1.0);
 } catch (e) {}
 
-const delegate = $.SShellWindowDelegate.alloc.init;
+const delegate = $.VesyxWindowDelegate.alloc.init;
 win.delegate = delegate;
 
 const config = $.WKWebViewConfiguration.alloc.init;
@@ -145,7 +145,7 @@ app.run;
 function launchMacNativeWebView(url, options) {
     if (!fs.existsSync("/usr/bin/osascript"))
         return undefined;
-    const title = options.title ?? "SShell Notes";
+    const title = options.title ?? "Vesyx Notes";
     const width = options.width ?? 1240;
     const height = options.height ?? 800;
     const script = buildMacOsWebViewJxaScript(url, title, width, height, options.iconPng ?? generateAppIconPng(256));

@@ -60,7 +60,7 @@ export interface ServiceDef {
   memory?: string | number;
   env: Record<string, string>;
   egress: EgressMode;
-  /** Host loopback TCP ports this service may reach via host.sshell.internal / 10.0.2.2. */
+  /** Host loopback TCP ports this service may reach via host.vesyx.internal / 10.0.2.2. */
   hostServices: number[];
   publish: PublishSpec[];
   access: AccessPolicy;
@@ -82,7 +82,7 @@ export class NetworkConfigError extends Error {
 const NAME_RE = /^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const MAX_SERVICES = 200;
 const MAX_RULES = 1024;
-const RESERVED_NAMES = new Set(["host", "gateway", "dns", "sshell"]);
+const RESERVED_NAMES = new Set(["host", "gateway", "dns", "vesyx"]);
 
 function fail(path: string, msg: string): never {
   throw new NetworkConfigError(`${path}: ${msg}`);
@@ -407,7 +407,7 @@ function parseService(
 }
 
 /**
- * Parse and strictly validate a network manifest (`sshell.network.json`).
+ * Parse and strictly validate a network manifest (`vesyx.network.json`).
  * Unknown fields, dangling references, and ambiguous rules are rejected
  * before any VM boots.
  */

@@ -22,7 +22,7 @@ function pngChunk(type, data) {
 }
 /**
  * Generate a crisp, zero-dependency RGBA PNG app icon (rounded indigo-to-violet
- * gradient badge with a clean geometric "S" glyph) for PWA manifests & macOS/Windows icons.
+ * gradient badge with a clean geometric "V" glyph) for PWA manifests & macOS/Windows icons.
  */
 export function generateAppIconPng(size) {
     const raw = new Uint8Array(size * (1 + size * 4));
@@ -51,13 +51,10 @@ export function generateAppIconPng(size) {
             let r = Math.round(95 + (143 - 95) * t);
             let g = Math.round(130 + (92 - 130) * t);
             let b = Math.round(255 + (255 - 255) * t);
-            // Draw a crisp stylized "S" / notebook mark in the center
-            const inTopBar = ny >= 0.26 && ny <= 0.35 && nx >= 0.30 && nx <= 0.70;
-            const inMidBar = ny >= 0.455 && ny <= 0.545 && nx >= 0.30 && nx <= 0.70;
-            const inBotBar = ny >= 0.65 && ny <= 0.74 && nx >= 0.30 && nx <= 0.70;
-            const inLeftStem = nx >= 0.30 && nx <= 0.40 && ny >= 0.26 && ny <= 0.545;
-            const inRightStem = nx >= 0.60 && nx <= 0.70 && ny >= 0.455 && ny <= 0.74;
-            if (inTopBar || inMidBar || inBotBar || inLeftStem || inRightStem) {
+            const halfWidth = (0.74 - ny) * 0.5;
+            const inGlyph = ny >= 0.26 && ny <= 0.74 &&
+                Math.abs(Math.abs(nx - 0.5) - halfWidth) <= 0.045;
+            if (inGlyph) {
                 r = 255;
                 g = 255;
                 b = 255;
@@ -98,12 +95,12 @@ export const NOTES_APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewB
     </linearGradient>
   </defs>
   <rect width="512" height="512" rx="112" fill="url(#g)"/>
-  <path fill="#ffffff" d="M154 134h204v46H204v52h154v146H154v-46h154v-54H154z"/>
+  <path fill="#ffffff" d="M128 134h54l74 190 74-190h54L282 378h-52z"/>
 </svg>
 `;
 export const NOTES_PWA_MANIFEST = JSON.stringify({
-    name: "SShell Notes",
-    short_name: "SShell Notes",
+    name: "Vesyx Notes",
+    short_name: "Vesyx Notes",
     description: "Sandboxed Note Taker running inside an isolated offline Linux WebAssembly VM with Copy-on-Write host protection.",
     start_url: "/",
     scope: "/",

@@ -4,19 +4,19 @@ import { getTerminalSize, wirePtyToHost } from "../utils/tty.js";
 import { parseNetworkConfig, NetworkConfigError } from "./config.js";
 import { NetworkGroup } from "./group.js";
 import { NetworkPolicy } from "./policy.js";
-export const DEFAULT_NETWORK_FILE = "sshell.network.json";
+export const DEFAULT_NETWORK_FILE = "vesyx.network.json";
 export const NETWORK_HELP_TEXT = `Usage:
-  sshell network validate [file]           Validate a manifest and print the compiled topology
-  sshell network check [file] --from <svc|host> <target> --port <n>
+  vesyx network validate [file]           Validate a manifest and print the compiled topology
+  vesyx network check [file] --from <svc|host> <target> --port <n>
                                            Explain whether a connection would be allowed
-  sshell network up [file] [--shell <svc>] [--verbose]
+  vesyx network up [file] [--shell <svc>] [--verbose]
                                            Boot every service and enforce the manifest
 
 [file] defaults to ./${DEFAULT_NETWORK_FILE}
 
 check targets (exactly one):
   --to <svc>       Another service (or, with --from host, a published service)
-  --to-host        The host's loopback (host.sshell.internal / 10.0.2.2)
+  --to-host        The host's loopback (host.vesyx.internal / 10.0.2.2)
   --to-ip <ipv4>   An external address
   --to-dns <name>  An external DNS name (as matched by "dns" endpoint rules)
 
@@ -139,14 +139,14 @@ function runCheck(policy, args) {
     }
     return policy.decideDnsEndpoint(args.from, args.toDns, args.port);
 }
-/** Entry point for `sshell network ...`; returns a process exit code. */
+/** Entry point for `vesyx network ...`; returns a process exit code. */
 export async function runNetworkCli(argv) {
     let args;
     try {
         args = parseNetworkArgs(argv);
     }
     catch (err) {
-        process.stderr.write(`sshell network: ${err.message}\n${NETWORK_HELP_TEXT}`);
+        process.stderr.write(`vesyx network: ${err.message}\n${NETWORK_HELP_TEXT}`);
         return 2;
     }
     if (args.action === "help") {
@@ -160,7 +160,7 @@ export async function runNetworkCli(argv) {
     }
     catch (err) {
         const prefix = err instanceof NetworkConfigError ? `${file}: ` : "";
-        process.stderr.write(`sshell network: ${prefix}${err.message}\n`);
+        process.stderr.write(`vesyx network: ${prefix}${err.message}\n`);
         return 2;
     }
     if (args.action === "validate") {
@@ -174,7 +174,7 @@ export async function runNetworkCli(argv) {
             return decision.allowed ? 0 : 1;
         }
         catch (err) {
-            process.stderr.write(`sshell network: ${err.message}\n`);
+            process.stderr.write(`vesyx network: ${err.message}\n`);
             return 2;
         }
     }
@@ -183,7 +183,7 @@ export async function runNetworkCli(argv) {
             policy.service(args.shell);
         }
         catch (err) {
-            process.stderr.write(`sshell network: ${err.message}\n`);
+            process.stderr.write(`vesyx network: ${err.message}\n`);
             return 2;
         }
     }
@@ -203,7 +203,7 @@ export async function runNetworkCli(argv) {
         });
     }
     catch (err) {
-        process.stderr.write(`sshell network: failed to start: ${err.message}\n`);
+        process.stderr.write(`vesyx network: failed to start: ${err.message}\n`);
         return 1;
     }
     const stop = async () => {

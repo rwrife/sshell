@@ -159,7 +159,7 @@ export function resolveNetworkMode(options: {
  * Construct the unkernel network device matching `mode`:
  * - "none":  undefined (guest has no eth0)
  * - "local": NetStack with hostLoopback=true + policyBackend allowing ONLY 127.0.0.1
- *            and resolving host.sshell.local / host.docker.internal -> 10.0.2.2
+ *            and resolving host.vesyx.local / host.docker.internal -> 10.0.2.2
  *            while blocking all external IPs and external DNS queries
  * - "full":  directBackend() (full internet access via host sockets)
  */
@@ -181,7 +181,7 @@ export function createNetDevice(
     async lookup(name: string): Promise<string[]> {
       const normalized = name.toLowerCase().replace(/\.$/, "");
       if (
-        normalized === "host.sshell.local" ||
+        normalized === "host.vesyx.local" ||
         normalized === "host.docker.internal" ||
         normalized === "host.local"
       ) {
@@ -302,7 +302,7 @@ function createDistroProgressHandler(): {
     if (p.stage === "download" && !announcedDownload) {
       announcedDownload = true;
       process.stderr.write(
-        `sshell: downloading ${p.name} Linux image automatically for first use; future launches reuse the cache.\n`,
+        `vesyx: downloading ${p.name} Linux image automatically for first use; future launches reuse the cache.\n`,
       );
     }
     if (p.stage === "download" && p.loaded !== undefined) {
@@ -386,7 +386,7 @@ export class SandboxSession {
     const hostThreads = os.availableParallelism();
     if (requestedCpus > hostThreads) {
       process.stderr.write(
-        `sshell: warning: ${requestedCpus} CPUs requested on ${hostThreads} host CPU thread${hostThreads === 1 ? "" : "s"}; extra virtual CPUs may slow down inter-CPU waits.\n`,
+        `vesyx: warning: ${requestedCpus} CPUs requested on ${hostThreads} host CPU thread${hostThreads === 1 ? "" : "s"}; extra virtual CPUs may slow down inter-CPU waits.\n`,
       );
     }
 
@@ -648,7 +648,7 @@ export class SandboxSession {
     }
     this.mounts.length = 0;
 
-    this.vm.stop({ code: 0, reason: "sshell session ended" });
+    this.vm.stop({ code: 0, reason: "vesyx session ended" });
     await this.vm.exited.catch(() => {});
 
     for (const disk of this.ownedDisks) {

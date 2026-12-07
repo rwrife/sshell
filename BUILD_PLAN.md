@@ -1,6 +1,6 @@
-# sshell — Cross-Platform Ephemeral Secure Shell
+# vesyx — Cross-Platform Ephemeral Secure Shell
 
-`sshell` is a zero-dependency, cross-platform CLI tool that launches a fast, isolated Linux shell (`unkernel` over WebAssembly) mounted to your current working directory. All filesystem mutations happen in memory; the host disk is never modified until you review the diff and explicitly commit the changes.
+`vesyx` is a zero-dependency, cross-platform CLI tool that launches a fast, isolated Linux shell (`unkernel` over WebAssembly) mounted to your current working directory. All filesystem mutations happen in memory; the host disk is never modified until you review the diff and explicitly commit the changes.
 
 ## 1. Core Design Goals
 
@@ -21,7 +21,7 @@
 ## 3. CLI Specification
 
 ```text
-Usage: sshell [options] [-- <command...>]
+Usage: vesyx [options] [-- <command...>]
 
 Options:
   --distro <name>     Guest Linux distro: alpine (default) | debian

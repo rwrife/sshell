@@ -23,9 +23,9 @@ describe("commitChanges & security guards", () => {
   let outsideDir: string;
 
   beforeEach(async () => {
-    hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-commit-host-"));
+    hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-commit-host-"));
     outsideDir = await fsp.mkdtemp(
-      path.join(os.tmpdir(), "sshell-commit-outside-"),
+      path.join(os.tmpdir(), "vesyx-commit-outside-"),
     );
     await fsp.writeFile(path.join(hostDir, "keep.txt"), "original\n");
     await fsp.mkdir(path.join(hostDir, "old-dir", "inner"), { recursive: true });
@@ -56,7 +56,7 @@ describe("commitChanges & security guards", () => {
     expect(await fsp.readFile(target, "utf8")).toBe("#!/bin/sh\necho updated\n");
 
     const entries = await fsp.readdir(hostDir);
-    expect(entries.filter((e) => e.startsWith(".sshell-tmp-"))).toEqual([]);
+    expect(entries.filter((e) => e.startsWith(".vesyx-tmp-"))).toEqual([]);
   });
 
   it("commits additions, modifications, nested directory renames, and deletions end-to-end", async () => {
@@ -318,7 +318,7 @@ describe("CLI parsing & lifecycle", () => {
   });
 
   it("runs mock backend with --dry-run and --auto-discard without mutating host disk", async () => {
-    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-cli-test-"));
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-cli-test-"));
     try {
       await fsp.writeFile(path.join(dir, "a.txt"), "hello\n");
 

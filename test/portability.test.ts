@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 
 // CI runs on Windows, which has no host /bin/sh. Shell logic belongs inside a
-// guest VM (SandboxSession.exec / `sshell vm exec`), never in a host child process.
+// guest VM (SandboxSession.exec / `vesyx vm exec`), never in a host child process.
 const HOST_SHELL_SPAWN =
   /(?<![.\w])(spawn|spawnSync|execFile|execFileSync|execSync|exec)\(\s*["'`](?:\/usr)?(?:\/bin\/)?(?:ba|z|da)?sh["'`]/;
 

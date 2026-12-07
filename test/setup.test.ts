@@ -41,11 +41,11 @@ describe("pure-JS native icon encoders", () => {
   });
 });
 
-describe("core sshell setup & separate desktop app installers", () => {
+describe("core vesyx setup & separate desktop app installers", () => {
   let tmpRoot: string;
 
   beforeEach(async () => {
-    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-setup-test-"));
+    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-setup-test-"));
   });
 
   afterEach(async () => {
@@ -133,12 +133,12 @@ describe("core sshell setup & separate desktop app installers", () => {
     expect(res.distroCached).toBeUndefined();
   });
 
-  it("installs and uninstalls custom third-party apps built on sshell via installDesktopApp", async () => {
+  it("installs and uninstalls custom third-party apps built on vesyx via installDesktopApp", async () => {
     const installed = await installDesktopApp({
       id: "demo-tool",
       name: "Demo Tool",
       bundleId: "com.example.demotool",
-      description: "Custom app built on sshell",
+      description: "Custom app built on vesyx",
       version: "1.0.0",
       executable: process.execPath,
       args: ["/tmp/demo-tool.js"],
@@ -164,21 +164,21 @@ describe("core sshell setup & separate desktop app installers", () => {
     expect(removed).toEqual([appBundle]);
   });
 
-  it("creates and cleanly removes macOS SShell Notes.app bundle", async () => {
+  it("creates and cleanly removes macOS Vesyx Notes.app bundle", async () => {
     const res = await installNotesDesktopApp({
       platform: "darwin",
       skipDistro: true,
       installRoot: tmpRoot,
     });
 
-    const appBundle = path.join(tmpRoot, "SShell Notes.app");
+    const appBundle = path.join(tmpRoot, "Vesyx Notes.app");
     expect(res.installedPaths).toContain(appBundle);
 
     const plist = await fsp.readFile(
       path.join(appBundle, "Contents", "Info.plist"),
       "utf8",
     );
-    expect(plist).toContain("<string>SShell Notes</string>");
+    expect(plist).toContain("<string>Vesyx Notes</string>");
     expect(plist).toContain("<string>AppIcon</string>");
 
     const icns = await fsp.readFile(
@@ -187,7 +187,7 @@ describe("core sshell setup & separate desktop app installers", () => {
     expect(new TextDecoder().decode(icns.subarray(0, 4))).toBe("icns");
 
     const launcher = await fsp.readFile(
-      path.join(appBundle, "Contents", "MacOS", "sshell-notes"),
+      path.join(appBundle, "Contents", "MacOS", "vesyx-notes"),
       "utf8",
     );
     expect(launcher).toContain("--desktop");
@@ -207,17 +207,17 @@ describe("core sshell setup & separate desktop app installers", () => {
       installRoot: tmpRoot,
     });
 
-    const supportDir = path.join(tmpRoot, "sshell", "apps", "sshell-notes");
+    const supportDir = path.join(tmpRoot, "vesyx", "apps", "vesyx-notes");
     expect(res.installedPaths).toContain(supportDir);
 
     const vbs = await fsp.readFile(
-      path.join(supportDir, "launch-sshell-notes.vbs"),
+      path.join(supportDir, "launch-vesyx-notes.vbs"),
       "utf8",
     );
     expect(vbs).toContain("WScript.Shell");
     expect(vbs).toContain("--desktop");
 
-    const ico = await fsp.readFile(path.join(supportDir, "sshell-notes.ico"));
+    const ico = await fsp.readFile(path.join(supportDir, "vesyx-notes.ico"));
     expect(ico.byteLength).toBeGreaterThan(100);
 
     const removed = await uninstallNotesDesktopApp({
@@ -234,19 +234,19 @@ describe("core sshell setup & separate desktop app installers", () => {
       installRoot: tmpRoot,
     });
 
-    const desktopPath = path.join(tmpRoot, "applications", "sshell-notes.desktop");
+    const desktopPath = path.join(tmpRoot, "applications", "vesyx-notes.desktop");
     const iconPath = path.join(
       tmpRoot,
       "icons",
       "hicolor",
       "512x512",
       "apps",
-      "sshell-notes.png",
+      "vesyx-notes.png",
     );
     expect(res.installedPaths).toEqual([desktopPath, iconPath]);
 
     const desktopContent = await fsp.readFile(desktopPath, "utf8");
-    expect(desktopContent).toContain("Name=SShell Notes");
+    expect(desktopContent).toContain("Name=Vesyx Notes");
     expect(desktopContent).toContain("Terminal=false");
     expect(desktopContent).toContain("--desktop");
 
@@ -262,10 +262,10 @@ describe("core sshell setup & separate desktop app installers", () => {
     const res = await installExplorerDesktopApp({ platform, skipDistro: true, installRoot: tmpRoot });
     await fsp.writeFile(path.join(res.workdir, "keep.txt"), "Keep me");
     const launcherPath = platform === "darwin"
-      ? path.join(tmpRoot, "SShell Explorer.app/Contents/MacOS/sshell-explorer")
+      ? path.join(tmpRoot, "Vesyx Explorer.app/Contents/MacOS/vesyx-explorer")
       : platform === "win32"
-        ? path.join(tmpRoot, "sshell/apps/sshell-explorer/launch-sshell-explorer.vbs")
-        : path.join(tmpRoot, "applications/sshell-explorer.desktop");
+        ? path.join(tmpRoot, "vesyx/apps/vesyx-explorer/launch-vesyx-explorer.vbs")
+        : path.join(tmpRoot, "applications/vesyx-explorer.desktop");
     const launcher = await fsp.readFile(launcherPath, "utf8");
     expect(launcher).toContain("explorer");
     expect(launcher).toContain("--desktop");
@@ -273,10 +273,10 @@ describe("core sshell setup & separate desktop app installers", () => {
     expect(removed.length).toBeGreaterThan(0);
     expect(await fsp.readFile(path.join(res.workdir, "keep.txt"), "utf8")).toBe("Keep me");
     const notesPath = platform === "darwin"
-      ? path.join(tmpRoot, "SShell Notes.app")
+      ? path.join(tmpRoot, "Vesyx Notes.app")
       : platform === "win32"
-        ? path.join(tmpRoot, "sshell/apps/sshell-notes")
-        : path.join(tmpRoot, "applications/sshell-notes.desktop");
+        ? path.join(tmpRoot, "vesyx/apps/vesyx-notes")
+        : path.join(tmpRoot, "applications/vesyx-notes.desktop");
     expect(await fsp.stat(notesPath)).toBeTruthy();
   });
 });

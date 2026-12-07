@@ -101,7 +101,7 @@ is_md_relpath() {
   esac
 }
 
-TMPDIR=$(mktemp -d /tmp/sshell-notes.XXXXXX)
+TMPDIR=$(mktemp -d /tmp/vesyx-notes.XXXXXX)
 trap 'rm -rf "$TMPDIR"' EXIT
 
 # Read HTTP request line

@@ -23,7 +23,7 @@ export interface DesktopAppOptions {
     noOpen?: boolean;
     /** Open in the default browser instead of a native app window (useful for Safari "Add to Dock" PWA) */
     preferBrowser?: boolean;
-    /** Register running session in ~/.sshell/session.json for `sshell mcp --attach` */
+    /** Register running session in ~/.vesyx/session.json for `vesyx mcp --attach` */
     registerSession?: boolean;
     /** Optional custom directory for session.json (primarily for tests) */
     sessionDir?: string;
@@ -40,7 +40,7 @@ export interface RunningDesktopApp {
  *    read-only app + PWA bundle at `/app`.
  * 2. Starts BusyBox `nc -lk -s 127.0.0.1 -p 8080 -e /app/handler.sh` inside the
  *    guest VM so every file operation executes inside Linux over CoW.
- * 3. Exposes the guest app + authenticated Host Control API (`/__sshell/*`) on
+ * 3. Exposes the guest app + authenticated Host Control API (`/__vesyx/*`) on
  *    `127.0.0.1:<port>` over `vsock` (works completely offline).
  */
 export declare function startDesktopApp(definition: DesktopAppDefinition, options: DesktopAppOptions, onShutdownRequested?: () => void): Promise<RunningDesktopApp>;

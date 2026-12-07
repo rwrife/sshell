@@ -15,7 +15,7 @@ export interface LaunchPreset {
   aliases: string[];
   /** Human-readable label */
   title: string;
-  /** Concise summary displayed by `sshell presets` */
+  /** Concise summary displayed by `vesyx presets` */
   description: string;
   /** Recommended Linux distro (applied unless user explicitly passes --distro) */
   defaultDistro: DistroName;
@@ -168,7 +168,7 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
         timeoutMs: 240_000,
       },
     ],
-    readyHint: "Run `gemini` inside /work (or connect Antigravity via `sshell mcp --attach`).",
+    readyHint: "Run `gemini` inside /work (or connect Antigravity via `vesyx mcp --attach`).",
   },
   {
     name: "opencode",
@@ -228,7 +228,7 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
         user: "root",
         command: [
           "if ! command -v pwsh >/dev/null 2>&1; then",
-          '  PWSH_VER="${SSHELL_PWSH_VERSION:-7.5.0}";',
+          '  PWSH_VER="${VESYX_PWSH_VERSION:-7.5.0}";',
           '  mkdir -p /opt/microsoft/powershell/7 &&',
           '  curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VER}/powershell-${PWSH_VER}-linux-arm64.tar.gz" | tar -xz -C /opt/microsoft/powershell/7 &&',
           "  chmod +x /opt/microsoft/powershell/7/pwsh &&",
@@ -431,11 +431,11 @@ export async function applyPresetsToSession(
 }
 
 /**
- * Format a readable table of all built-in presets for `sshell presets`.
+ * Format a readable table of all built-in presets for `vesyx presets`.
  */
 export function formatPresetsList(): string {
   const lines: string[] = [
-    "Available premade launch presets (use with `sshell --preset <name>`):",
+    "Available premade launch presets (use with `vesyx --preset <name>`):",
     "",
   ];
   for (const p of LAUNCH_PRESETS) {
@@ -454,12 +454,12 @@ export function formatPresetsList(): string {
   lines.push(
     "",
     "Examples:",
-    "  sshell --preset claude",
-    "  sshell --preset codex --mount ./my-repo",
-    "  sshell --preset copilot",
-    "  sshell --preset antigravity",
-    "  sshell --preset powershell",
-    "  sshell --preset node,python",
+    "  vesyx --preset claude",
+    "  vesyx --preset codex --mount ./my-repo",
+    "  vesyx --preset copilot",
+    "  vesyx --preset antigravity",
+    "  vesyx --preset powershell",
+    "  vesyx --preset node,python",
   );
   return `${lines.join("\n")}\n`;
 }

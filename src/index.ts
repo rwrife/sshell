@@ -1,5 +1,5 @@
 /**
- * Public SDK for building isolated, native-feeling applications on top of sshell.
+ * Public SDK for building isolated, native-feeling applications on top of vesyx.
  */
 export {
   forwardPort,
@@ -142,7 +142,7 @@ export {
 export {
   installDesktopApp,
   installNotesDesktopApp,
-  resolveSshellLauncherCommand,
+  resolveVesyxLauncherCommand,
   runPlatformSetup,
   uninstallDesktopApp,
   uninstallNotesDesktopApp,

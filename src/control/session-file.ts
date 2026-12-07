@@ -15,7 +15,7 @@ export interface ActiveSessionRecord {
 }
 
 export function getSessionFilePath(baseDir?: string): string {
-  const dir = baseDir ?? path.join(os.homedir(), ".sshell");
+  const dir = baseDir ?? path.join(os.homedir(), ".vesyx");
   return path.join(dir, "session.json");
 }
 
@@ -31,9 +31,9 @@ function isPidAlive(pid: number): boolean {
 }
 
 /**
- * Record the currently running sshell desktop app / control server in an
- * owner-only file (`~/.sshell/session.json`, mode 0600) so external local MCP
- * clients (`sshell mcp`) can auto-discover and attach to the live sandbox VM.
+ * Record the currently running vesyx desktop app / control server in an
+ * owner-only file (`~/.vesyx/session.json`, mode 0600) so external local MCP
+ * clients (`vesyx mcp`) can auto-discover and attach to the live sandbox VM.
  */
 export async function writeActiveSession(
   record: ActiveSessionRecord,
@@ -85,7 +85,7 @@ export async function readActiveSession(
 }
 
 /**
- * Remove `~/.sshell/session.json` only if it still points to `ownerPid`.
+ * Remove `~/.vesyx/session.json` only if it still points to `ownerPid`.
  */
 export async function clearActiveSession(
   ownerPid: number = process.pid,

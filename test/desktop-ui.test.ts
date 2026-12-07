@@ -67,18 +67,18 @@ async function startUi(html = NOTES_APP_HTML, fileBytes?: Uint8Array) {
       return new Response(content);
     }
     if (route === "/api/notes") return Response.json([{ path: "note.md", name: "note.md", title: "Note" }]);
-    if (route === "/__sshell/changes") return Response.json({
+    if (route === "/__vesyx/changes") return Response.json({
       changes: content === original ? [] : [{ path: "note.md", kind: "modified" }],
       conflicts: [],
     });
-    if (route === "/__sshell/discard") {
+    if (route === "/__vesyx/discard") {
       discardCount++;
       content = original;
       return Response.json({ ok: true });
     }
-    if (route === "/__sshell/status") return Response.json({ workdir: "/work" });
+    if (route === "/__vesyx/status") return Response.json({ workdir: "/work" });
     if (route === "/api/info") return Response.json({ kernel: "Linux" });
-    if (route === "/__sshell/diff") return Response.json({ diff: "-Host note\\n+Draft" });
+    if (route === "/__vesyx/diff") return Response.json({ diff: "-Host note\\n+Draft" });
     throw new Error("Unexpected request: " + url);
   };
   const script = html.match(/<script>([\s\S]*?)<\/script>/)![1];

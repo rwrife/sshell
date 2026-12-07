@@ -19,7 +19,7 @@ export interface InstanceRecord {
 }
 
 export function instanceRoot(): string {
-  return path.resolve(process.env.SSHELL_INSTANCE_DIR ?? path.join(os.homedir(), ".sshell", "instances"));
+  return path.resolve(process.env.VESYX_INSTANCE_DIR ?? path.join(os.homedir(), ".vesyx", "instances"));
 }
 
 export function validateInstanceName(name: string): string {

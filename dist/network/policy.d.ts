@@ -3,7 +3,7 @@ import { type NetworkConfig, type ServiceDef } from "./config.js";
 export declare const SERVICE_SUBNET = "10.89.0.0/24";
 /** Gateway address the guest uses for host loopback services. */
 export declare const HOST_GATEWAY_IP = "10.0.2.2";
-export declare const INTERNAL_SUFFIX = "sshell.internal";
+export declare const INTERNAL_SUFFIX = "vesyx.internal";
 export declare const HOST_ALIASES: Set<string>;
 /** How long a DNS-selector approval stays valid for new connections. */
 export declare const DNS_APPROVAL_TTL_MS: number;

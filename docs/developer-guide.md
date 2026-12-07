@@ -33,8 +33,8 @@ have TypeScript declarations. No Docker daemon or hypervisor is required.
 | Host a web UI with review/save controls | `startControlServer({ guestPort })` | Same-origin host controls |
 | Ship a notepad or file explorer | Guest app + host controls + `openNativeAppWindow()` | User reviews before host writes |
 
-The bundled **SShell Notes** (`vesyx notes`) is the notepad/editor reference and
-**SShell Explorer** (`vesyx explorer`) is the file-explorer reference; their
+The bundled **Vesyx Notes** (`vesyx notes`) is the notepad/editor reference and
+**Vesyx Explorer** (`vesyx explorer`) is the file-explorer reference; their
 sources live in `src/apps/notes/` and `src/apps/explorer/`. The
 [Explorer-style recipe](#explorer-style-app) below explains how to build a
 similar app from the same primitives.
@@ -45,12 +45,12 @@ In a new application directory:
 
 ```sh
 npm init -y
-npm install github:rwrife/sshell
+npm install vesyx
 npx vesyx setup --distro alpine
 ```
 
 Commit your application's lockfile. For reproducible deployments, pin vesyx to
-a reviewed Git commit or release rather than tracking the repository head.
+a reviewed release rather than an unpinned version.
 `setup` downloads the guest image on the **host**; `netMode: "none"` restricts
 guest networking, not host-side image downloads. Pre-cache every required distro
 before deploying to an offline machine.
@@ -80,7 +80,7 @@ Trusted host: Node.js application
   OverlayFs(user-selected folder)
   Window / browser -> 127.0.0.1:<host port>
                         |
-                        +-- /__sshell/* -> authenticated host controls
+                        +-- /__vesyx/* -> authenticated host controls
                         +-- other URLs -> guest HTTP over vsock
                                              |
 Isolated Linux guest                         |
@@ -110,7 +110,7 @@ Isolated Linux guest                         |
 | `netMode` | Guest outbound access | Host-to-guest HTTP/forwarding |
 | --- | --- | --- |
 | `"none"` | No guest Ethernet interface | Available over vsock |
-| `"local"` | Host loopback through `10.0.2.2` / `host.sshell.local` | Available |
+| `"local"` | Host loopback through `10.0.2.2` / `host.vesyx.local` | Available |
 | `"full"` | Outbound internet through host sockets | Available |
 
 Guest `127.0.0.1` and host `127.0.0.1` are different. You do **not** need
@@ -118,8 +118,8 @@ Guest `127.0.0.1` and host `127.0.0.1` are different. You do **not** need
 `"local"` deliberately grants access to host-local services; it is not equivalent
 to offline mode.
 
-The control server binds only to host `127.0.0.1`. Its `/__sshell/*` endpoints
-accept the session token via Bearer authorization, `X-SShell-Token`, query
+The control server binds only to host `127.0.0.1`. Its `/__vesyx/*` endpoints
+accept the session token via Bearer authorization, `X-Vesyx-Token`, query
 parameter, or cookie. `launchUrl` exchanges its query token for an `HttpOnly;
 SameSite=Strict` cookie and redirects to a clean URL. Treat the launch URL and
 token as secrets: do not put them in telemetry, screenshots, source control, or
@@ -288,7 +288,7 @@ stop the process with Ctrl+C. This is a local development server, not a public
 production deployment. It exposes the mounted site's files to local clients;
 do not point it at a folder containing secrets.
 
-`--forward` is a raw TCP bridge. It does not create `/__sshell/*` controls,
+`--forward` is a raw TCP bridge. It does not create `/__vesyx/*` controls,
 inject authentication, or install dependencies. Use it for WebSockets and
 framework development servers when you need TCP semantics. Configure the
 framework's HMR host/port to match the host-facing port, and explicitly select
@@ -461,7 +461,7 @@ The SDK's `startSessionWithPresets()` installs/reuses the selected presets;
 `SandboxSession.start()` alone does not install Python or Node. A cold preset
 cache needs network access to build. Warm it for the same distro/version first;
 do not turn on runtime internet just to make an offline app appear to work.
-Package cache locations can be configured with `SSHELL_CACHE_DIR`.
+Package cache locations can be configured with `VESYX_CACHE_DIR`.
 
 The guest's listening port (8080) and host port are independent. `port: 0`
 chooses a free host port; inspect `server.port` or `server.url`. `waitForPort()`
@@ -471,7 +471,7 @@ during boot, cache preparation, and health checks.
 
 ### Proxy capabilities and limits
 
-`startControlServer({ guestPort })` reserves `/__sshell/*` for host controls and
+`startControlServer({ guestPort })` reserves `/__vesyx/*` for host controls and
 proxies other paths through `session.fetchGuest()`. Do not define guest routes
 in that reserved namespace. Use relative `/api/...` URLs in your UI so it stays
 same-origin.
@@ -565,7 +565,7 @@ AppKit/WKWebView fallback, or a normal browser. Inspect its `mode`:
 
 `onWindowClosed` and the optional `close()` handle work for managed native
 windows; **do not assume browser or Chromium app-window closure is observable**.
-Provide an explicit Quit action (`POST /__sshell/shutdown` plus the host's
+Provide an explicit Quit action (`POST /__vesyx/shutdown` plus the host's
 `onShutdownRequested` callback), signal handling, and a pending-changes policy.
 The web example discards uncommitted work when stopped; a document app should
 offer review/save/cancel before requesting shutdown.
@@ -589,16 +589,16 @@ still requires checking the returned guest `exitCode`.
 
 | Method and path | Request / response notes |
 | --- | --- |
-| `GET /__sshell/status` | Distro, resources, network, workdir, overlay stats, forwards, change count |
-| `GET /__sshell/changes` | `{ workdir, mounted, stats, conflicts, changes }`; entries include relative `path`, `kind`, `entryKind`, sizes, `binary` |
-| `GET /__sshell/diff?path=notes.txt` | `{ summary, diff, count }`; omit `path` for all changes |
-| `POST /__sshell/commit` | `{ "paths": ["notes.txt"] }` or `{}` for all; returns `{ ok, result }` |
-| `POST /__sshell/discard` | `{ "path": "notes.txt" }` or `{}` to reset all; drops guest filesystem caches |
-| `GET /__sshell/events` | Named SSE events `ready` and `fs-change`; refresh authoritative state on changes/reconnect |
-| `POST /__sshell/exec` | `{ "cmd": "/bin/ls", "args": ["-la"], "cwd": "/work" }` or `{ "shell": "..." }` |
-| `POST /__sshell/pick-folder` | `{}` opens native folder dialog; cancellation returns `cancelled: true` |
-| `POST /__sshell/switch-workdir` | `{ "path": "/absolute/host/folder" }`; requires an existing host directory |
-| `POST /__sshell/shutdown` | Calls your configured host shutdown callback; does not itself stop the VM |
+| `GET /__vesyx/status` | Distro, resources, network, workdir, overlay stats, forwards, change count |
+| `GET /__vesyx/changes` | `{ workdir, mounted, stats, conflicts, changes }`; entries include relative `path`, `kind`, `entryKind`, sizes, `binary` |
+| `GET /__vesyx/diff?path=notes.txt` | `{ summary, diff, count }`; omit `path` for all changes |
+| `POST /__vesyx/commit` | `{ "paths": ["notes.txt"] }` or `{}` for all; returns `{ ok, result }` |
+| `POST /__vesyx/discard` | `{ "path": "notes.txt" }` or `{}` to reset all; drops guest filesystem caches |
+| `GET /__vesyx/events` | Named SSE events `ready` and `fs-change`; refresh authoritative state on changes/reconnect |
+| `POST /__vesyx/exec` | `{ "cmd": "/bin/ls", "args": ["-la"], "cwd": "/work" }` or `{ "shell": "..." }` |
+| `POST /__vesyx/pick-folder` | `{}` opens native folder dialog; cancellation returns `cancelled: true` |
+| `POST /__vesyx/switch-workdir` | `{ "path": "/absolute/host/folder" }`; requires an existing host directory |
+| `POST /__vesyx/shutdown` | Calls your configured host shutdown callback; does not itself stop the VM |
 
 Commit/diff paths are **workspace-relative POSIX paths**, e.g. `docs/a.md`, not
 host paths or `/work/docs/a.md`. URL-encode query values. Omitted `paths` on
@@ -610,7 +610,7 @@ Example frontend helper and explicitly selected save:
 
 ```js
 async function control(route, body) {
-  const response = await fetch(`/__sshell/${route}`, {
+  const response = await fetch(`/__vesyx/${route}`, {
     method: body === undefined ? "GET" : "POST",
     credentials: "same-origin",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
@@ -682,7 +682,7 @@ leave the entire host folder untouched.
 ## Attach agents with MCP
 
 Opt in with `registerSession: true` when starting the control server. This writes
-local discovery credentials to `~/.sshell/session.json` (owner-only permissions
+local discovery credentials to `~/.vesyx/session.json` (owner-only permissions
 on POSIX). A client can then connect:
 
 ```json
@@ -698,7 +698,7 @@ on POSIX). A client can then connect:
 
 Use a globally installed CLI or its absolute path for GUI clients that do not
 inherit your shell's PATH. HTTP clients can use `server.mcpUrl` with Bearer auth;
-`GET /__sshell/mcp-config` supplies connection snippets to an authorized caller.
+`GET /__vesyx/mcp-config` supplies connection snippets to an authorized caller.
 
 The live tools include exec, list/read/write files, status, changes, diff, commit,
 and reset. **An authorized MCP client can commit to the host without an in-app
@@ -727,9 +727,9 @@ import { installDesktopApp } from "vesyx";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const installed = await installDesktopApp({
-  id: "my-sshell-app",
+  id: "my-vesyx-app",
   name: "My vesyx app",
-  bundleId: "com.example.mysshellapp",
+  bundleId: "com.example.myvesyxapp",
   description: "An isolated local workspace app",
   version: "0.1.0",
   executable: process.execPath,

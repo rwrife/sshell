@@ -15,11 +15,11 @@ await esbuild.build({
   // Shim import.meta.url in CJS so unkernel's top-level URL() expressions work
   // seamlessly in both bundled CJS and Node.js Single Executable Applications.
   define: {
-    "import.meta.url": "__sshell_import_meta_url",
+    "import.meta.url": "__vesyx_import_meta_url",
   },
   banner: {
     js: [
-      "const __sshell_import_meta_url = require('node:url').pathToFileURL(typeof __filename === 'string' ? __filename : process.execPath).href;",
+      "const __vesyx_import_meta_url = require('node:url').pathToFileURL(typeof __filename === 'string' ? __filename : process.execPath).href;",
     ].join("\n"),
   },
   logLevel: "info",

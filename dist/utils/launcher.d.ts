@@ -4,7 +4,7 @@ export interface LaunchOptions {
     height?: number;
     /** Prefer opening in the default OS browser (e.g. for Safari "Add to Dock" PWA install) */
     preferBrowser?: boolean;
-    /** PNG icon for the running macOS app's Dock tile. Defaults to the SShell icon. */
+    /** PNG icon for the running macOS app's Dock tile. Defaults to the Vesyx icon. */
     iconPng?: Uint8Array;
     /** Called when a managed native window (such as macOS WKWebView) is closed by the user */
     onWindowClosed?: () => void;
@@ -13,7 +13,7 @@ export interface LaunchResult {
     mode: "native-webview" | "app-window" | "browser" | "failed";
     launcher?: string;
     error?: string;
-    /** Close the native window process if managed by sshell */
+    /** Close the native window process if managed by vesyx */
     close?: () => void;
 }
 /**

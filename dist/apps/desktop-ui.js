@@ -1,7 +1,7 @@
 /**
  * Shared offline-first desktop UX for the Notes and Explorer demos, served inside
  * the isolated Linux VM (`/app/index.html`) and enhanced with the host-side
- * sandbox review, diff, commit, rollback, and terminal drawers (`/__sshell/*`).
+ * sandbox review, diff, commit, rollback, and terminal drawers (`/__vesyx/*`).
  */
 export function buildDemoAppHtml(explorer = false) {
     const html = `<!DOCTYPE html>
@@ -12,11 +12,11 @@ export function buildDemoAppHtml(explorer = false) {
 <meta name="theme-color" content="#0f1117" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta name="apple-mobile-web-app-title" content="SShell Notes" />
+<meta name="apple-mobile-web-app-title" content="Vesyx Notes" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="icon" type="image/svg+xml" href="/icon.svg" />
 <link rel="apple-touch-icon" href="/icon-192.png" />
-<title>SShell Notes — Sandboxed Note Taker</title>
+<title>Vesyx Notes — Sandboxed Note Taker</title>
 <style>
   :root {
     --bg: #0f1117;
@@ -281,8 +281,8 @@ export function buildDemoAppHtml(explorer = false) {
 <div class="app">
   <header class="topbar">
     <div class="brand">
-      <div class="brand-icon">S</div>
-      <span>SShell Notes</span>
+      <div class="brand-icon">V</div>
+      <span>Vesyx Notes</span>
       <span id="vmPill" class="pill"><span class="dot"></span><span id="vmInfoText">Booting Linux VM...</span></span>
       <span id="changesPill" class="pill clean" title="Review ephemeral changes & commit to host disk">
         <span class="dot"></span><span id="changesCountText">0 uncommitted</span>
@@ -605,7 +605,7 @@ export function buildDemoAppHtml(explorer = false) {
     try {
       const [vmRes, statusRes] = await Promise.all([
         api("/api/info"),
-        api("/__sshell/status"),
+        api("/__vesyx/status"),
       ]);
       const vm = await vmRes.json();
       const st = await statusRes.json();
@@ -641,7 +641,7 @@ export function buildDemoAppHtml(explorer = false) {
   }
 
   async function loadChanges() {
-    const res = await api("/__sshell/changes");
+    const res = await api("/__vesyx/changes");
     if (!res.ok) throw new Error("Could not load uncommitted changes");
     const data = await res.json();
     state.changes = data.changes || [];
@@ -928,7 +928,7 @@ export function buildDemoAppHtml(explorer = false) {
 
   async function showDiffFor(relPath) {
     state.activeDiffPath = relPath;
-    const url = relPath ? "/__sshell/diff?path=" + encodeURIComponent(relPath) : "/__sshell/diff";
+    const url = relPath ? "/__vesyx/diff?path=" + encodeURIComponent(relPath) : "/__vesyx/diff";
     const res = await api(url);
     const data = await res.json();
     $("diffContainer").classList.remove("hidden");
@@ -1010,7 +1010,7 @@ export function buildDemoAppHtml(explorer = false) {
     try {
       clearSaveTimer();
       await state.saving;
-      const res = await api("/__sshell/discard", { method: "POST", body: JSON.stringify(path ? { path } : {}) });
+      const res = await api("/__vesyx/discard", { method: "POST", body: JSON.stringify(path ? { path } : {}) });
       if (!res.ok) {
         const error = await res.json();
         throw new Error(error.error || error.message || "Revert failed");
@@ -1046,7 +1046,7 @@ export function buildDemoAppHtml(explorer = false) {
   $("btnNewFromEmpty").onclick = () => createNote();
   $("btnCreateWelcome").onclick = () => createNote(
     "welcome.md",
-    "# Welcome to SShell Notes\\n\\nThis app is running **inside an isolated Linux WebAssembly VM** (\`unkernel\`).\\n\\n- [x] Zero Docker or daemon required\\n- [x] Offline by default\\n- [x] Copy-on-Write filesystem protects your host disk\\n- [ ] Click **uncommitted** in the top bar to inspect diffs & commit to disk\\n\\nTry opening the **Shell** button above and running \`uname -a\` or \`ls -la\`!\\n"
+    "# Welcome to Vesyx Notes\\n\\nThis app is running **inside an isolated Linux WebAssembly VM** (\`unkernel\`).\\n\\n- [x] Zero Docker or daemon required\\n- [x] Offline by default\\n- [x] Copy-on-Write filesystem protects your host disk\\n- [ ] Click **uncommitted** in the top bar to inspect diffs & commit to disk\\n\\nTry opening the **Shell** button above and running \`uname -a\` or \`ls -la\`!\\n"
   );
 
   $("btnRenameNote").onclick = () => renameActiveNote();
@@ -1108,7 +1108,7 @@ export function buildDemoAppHtml(explorer = false) {
       showToast("All notes are already saved to host disk");
       return;
     }
-    const res = await api("/__sshell/commit", {
+    const res = await api("/__vesyx/commit", {
       method: "POST",
       body: JSON.stringify({}),
     });
@@ -1121,7 +1121,7 @@ export function buildDemoAppHtml(explorer = false) {
         danger: true,
       });
       if (forceOk) {
-        const retry = await api("/__sshell/commit", {
+        const retry = await api("/__vesyx/commit", {
           method: "POST",
           body: JSON.stringify({ force: true }),
         });
@@ -1153,7 +1153,7 @@ export function buildDemoAppHtml(explorer = false) {
       if (!ok) return;
       force = true;
     }
-    const res = await api("/__sshell/pick-folder", {
+    const res = await api("/__vesyx/pick-folder", {
       method: "POST",
       body: JSON.stringify({ force }),
     });
@@ -1239,7 +1239,7 @@ export function buildDemoAppHtml(explorer = false) {
       showToast("Select at least one file to commit");
       return;
     }
-    const res = await api("/__sshell/commit", {
+    const res = await api("/__vesyx/commit", {
       method: "POST",
       body: JSON.stringify({ paths }),
     });
@@ -1252,7 +1252,7 @@ export function buildDemoAppHtml(explorer = false) {
         danger: true,
       });
       if (forceOk) {
-        const retry = await api("/__sshell/commit", {
+        const retry = await api("/__vesyx/commit", {
           method: "POST",
           body: JSON.stringify({ paths, force: true }),
         });
@@ -1286,7 +1286,7 @@ export function buildDemoAppHtml(explorer = false) {
     $("termInput").value = "";
     const out = $("termOut");
     out.textContent += "\\n$ " + cmd + "\\n";
-    const res = await api("/__sshell/exec", {
+    const res = await api("/__vesyx/exec", {
       method: "POST",
       body: JSON.stringify({ shell: cmd }),
     });
@@ -1301,7 +1301,7 @@ export function buildDemoAppHtml(explorer = false) {
   // Connect AI Agent (MCP) Modal
   let cachedMcpConfig = null;
   $("btnMcp").onclick = async () => {
-    const res = await api("/__sshell/mcp-config");
+    const res = await api("/__vesyx/mcp-config");
     if (!res.ok) {
       showToast("Could not load MCP config");
       return;
@@ -1333,14 +1333,14 @@ export function buildDemoAppHtml(explorer = false) {
       ? "You have " + state.changes.length + " uncommitted change(s). Stop the sandbox app? (Uncommitted changes are discarded unless committed first.)"
       : "Stop the sandboxed Note Taker app?";
     const ok = await showModal({
-      title: "Quit SShell Notes",
+      title: "Quit Vesyx Notes",
       message: msg,
       confirmText: "Quit",
       danger: true,
     });
     if (!ok) return;
-    await api("/__sshell/shutdown", { method: "POST" });
-    document.body.innerHTML = '<div style="display:flex;height:100%;align-items:center;justify-content:center;color:var(--text-muted);font-family:var(--sans);">SShell Notes stopped. You can close this window.</div>';
+    await api("/__vesyx/shutdown", { method: "POST" });
+    document.body.innerHTML = '<div style="display:flex;height:100%;align-items:center;justify-content:center;color:var(--text-muted);font-family:var(--sans);">Vesyx Notes stopped. You can close this window.</div>';
   };
 
   // PWA Service Worker & Install App Prompt
@@ -1359,11 +1359,11 @@ export function buildDemoAppHtml(explorer = false) {
     const { outcome } = await deferredInstallPrompt.userChoice;
     deferredInstallPrompt = null;
     $("btnInstallApp").classList.add("hidden");
-    if (outcome === "accepted") showToast("Installed SShell Notes as a desktop app!");
+    if (outcome === "accepted") showToast("Installed Vesyx Notes as a desktop app!");
   };
 
   // Live SSE updates from host OverlayFs
-  const es = new EventSource("/__sshell/events");
+  const es = new EventSource("/__vesyx/events");
   let sseRefreshTimer = null;
   es.addEventListener("fs-change", (event) => {
     const change = JSON.parse(event.data);
@@ -1393,7 +1393,7 @@ export function buildDemoAppHtml(explorer = false) {
 </html>
 `;
     return explorer ? html
-        .replaceAll("SShell Notes", "SShell Explorer")
+        .replaceAll("Vesyx Notes", "Vesyx Explorer")
         .replaceAll("Sandboxed Note Taker", "Sandboxed File Explorer")
         .replaceAll("Search notes (Linux grep)...", "Filter files and folders...")
         .replaceAll("+ New Note", "+ New File")

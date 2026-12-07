@@ -186,7 +186,7 @@ export async function handleMcpMessage(session, req) {
                 return ok({
                     protocolVersion: "2024-11-05",
                     capabilities: { tools: {} },
-                    serverInfo: { name: "sshell", version: pkg.version },
+                    serverInfo: { name: "vesyx", version: pkg.version },
                 });
             case "ping":
                 return ok({});
@@ -478,8 +478,8 @@ export async function runMcpServer(session) {
     }
 }
 /**
- * Forward a single JSON-RPC request to a live running sshell Control Server's
- * Streamable HTTP `/__sshell/mcp` endpoint (auto-discovering `~/.sshell/session.json`
+ * Forward a single JSON-RPC request to a live running vesyx Control Server's
+ * Streamable HTTP `/__vesyx/mcp` endpoint (auto-discovering `~/.vesyx/session.json`
  * when no explicit URL/token is provided).
  */
 export async function forwardMcpToLiveSession(req, options = {}) {
@@ -495,7 +495,7 @@ export async function forwardMcpToLiveSession(req, options = {}) {
                 id: req.id ?? null,
                 error: {
                     code: -32000,
-                    message: "No running sshell session found. Launch SShell Notes or `sshell serve` first, or run `sshell mcp --standalone`.",
+                    message: "No running vesyx session found. Launch Vesyx Notes or `vesyx serve` first, or run `vesyx mcp --standalone`.",
                 },
             };
         }
@@ -522,7 +522,7 @@ export async function forwardMcpToLiveSession(req, options = {}) {
             id: req.id ?? null,
             error: {
                 code: -32001,
-                message: `Live sshell MCP endpoint returned HTTP ${res.status}: ${text}`,
+                message: `Live vesyx MCP endpoint returned HTTP ${res.status}: ${text}`,
             },
         };
     }
@@ -530,8 +530,8 @@ export async function forwardMcpToLiveSession(req, options = {}) {
 }
 /**
  * Stdio-to-HTTP MCP bridge: allows any stdio MCP client (Claude Desktop,
- * Cursor, Antigravity, Codex) to talk directly to a live running SShell Notes
- * or `sshell serve` VM, dynamically following `~/.sshell/session.json`.
+ * Cursor, Antigravity, Codex) to talk directly to a live running Vesyx Notes
+ * or `vesyx serve` VM, dynamically following `~/.vesyx/session.json`.
  */
 export async function runMcpBridge(options = {}) {
     const rl = readline.createInterface({
@@ -569,7 +569,7 @@ export async function runMcpBridge(options = {}) {
                         id: parsed.id ?? null,
                         error: {
                             code: -32002,
-                            message: `Failed to reach live sshell session: ${err instanceof Error ? err.message : String(err)}`,
+                            message: `Failed to reach live vesyx session: ${err instanceof Error ? err.message : String(err)}`,
                         },
                     };
                     process.stdout.write(`${JSON.stringify(errRes)}\n`);

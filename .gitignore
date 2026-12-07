@@ -5,4 +5,4 @@ dist/sea-prep.blob
 coverage/
 *.log
 .DS_Store
-.sshell-tmp-*
+.vesyx-tmp-*

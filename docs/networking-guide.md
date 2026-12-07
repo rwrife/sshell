@@ -18,7 +18,7 @@ How it works internally is covered in the [networking design](networking-design.
 Out of the box, `vesyx` boots with `--net=full`. The guest can open TCP
 connections to anything the host can reach: the internet, your LAN, cloud
 metadata endpoints, and services on the host's loopback via `10.0.2.2` /
-`host.sshell.local`. Because that is a lot of access, vesyx prints a warning on
+`host.vesyx.local`. Because that is a lot of access, vesyx prints a warning on
 stderr whenever full networking is used without an explicit `--net` flag:
 
 ```text
@@ -32,7 +32,7 @@ To silence it, do one of these:
 | Want | Command |
 | --- | --- |
 | Keep full networking, acknowledge it | `vesyx --net` (or `--net=full`) |
-| Keep full networking everywhere, no warning | `export SSHELL_NO_NET_WARNING=1` |
+| Keep full networking everywhere, no warning | `export VESYX_NO_NET_WARNING=1` |
 | Only host loopback services | `vesyx --net=local` |
 | No network at all | `vesyx --no-net` (or `--net=none`) |
 
@@ -59,7 +59,7 @@ Use a manifest when you need more than one VM, or finer control than
 
 ### Quick start
 
-Save this as `sshell.network.json`. It is the same file as
+Save this as `vesyx.network.json`. It is the same file as
 [`examples/networks/shared.network.json`](../examples/networks/shared.network.json):
 
 ```json
@@ -182,13 +182,13 @@ are rejected, so typos fail loudly.
 | `mount` | none | Host directory mounted copy-on-write at `/work` (changes are discarded). Relative to the manifest |
 | `cpus`, `memory` | runtime default | VM resources (`memory`: `512`, `"512m"`, `"1g"`, max 4 GiB) |
 | `egress` | `"full"` | Ceiling for non-peer traffic: `"full"` (anything), `"internet"` (public IPv4 only: no RFC 1918, loopback, link-local/metadata, CGNAT, multicast), `"none"` |
-| `hostServices` | `[]` | Host loopback TCP ports allowed via `host.sshell.internal` / `10.0.2.2` when `egress` is not `"full"` |
+| `hostServices` | `[]` | Host loopback TCP ports allowed via `host.vesyx.internal` / `10.0.2.2` when `egress` is not `"full"` |
 | `publish` | `[]` | `{ "hostPort", "guestPort" }`: listen on host `127.0.0.1:hostPort`. `hostPort: 0` picks a free port |
 | `access.ingress` | absent | When present, a complete allowlist of `{ "from": {"service": x} \| {"host": true}, "tcp": [...] }`. `[]` denies all inbound |
 | `access.egress` | absent | When present, a complete allowlist of `{ "to": {"service": x} \| {"host": true} \| {"cidr": "a.b.c.d/n"} \| {"dns": "exact.name"}, "tcp": [...] }`. `[]` denies all outbound |
 
 Names are lowercase letters, digits and `-`. `host`, `gateway`, `dns` and
-`sshell` are reserved.
+`vesyx` are reserved.
 
 ### How a connection is decided
 
@@ -200,7 +200,7 @@ A **peer** connection `src → dst:port` is allowed only if all of these hold:
 2. `src.access.egress`, if present, has a `{service: dst}` rule with `port`.
 3. `dst.access.ingress`, if present, has a `{service: src}` rule with `port`.
 
-A **host** connection (to `10.0.2.2` / `host.sshell.internal`) needs `egress: "full"`
+A **host** connection (to `10.0.2.2` / `host.vesyx.internal`) needs `egress: "full"`
 or the port in `hostServices`, plus a `{host: true}` egress rule if
 `access.egress` is present.
 
@@ -220,9 +220,9 @@ backend.
 ### Name resolution
 
 Inside a VM, peers on a shared network resolve as `name`, `name.<network>`,
-`name.sshell.internal` and `name.<network>.sshell.internal`. Service addresses
+`name.vesyx.internal` and `name.<network>.vesyx.internal`. Service addresses
 are stable per manifest order (`10.89.0.10`, `.11`, …). Non-shared or unknown
-service names return NXDOMAIN. `host.sshell.internal` resolves to `10.0.2.2` only
+service names return NXDOMAIN. `host.vesyx.internal` resolves to `10.0.2.2` only
 when the VM may reach the host. External names are resolved by the host
 resolver, subject to the rules above.
 
@@ -291,14 +291,14 @@ compiled once at start-up; there is no live reload.
 | Host can't reach a published port | `validate` shows `publish:`. The host port may be in use (`up` fails with EADDRINUSE). Use `hostPort: 0` to pick a free one |
 | External API blocked with `egress: "internet"` | The name may resolve to a private or CGNAT address; use `--verbose` to see the address that was refused |
 | `dns` rule matches but connect is refused | The app connected to an address it did not resolve itself (hard-coded IP or a different name). Add a `cidr` rule, or resolve the exact name |
-| Warning on every `vesyx` launch | Pass `--net`, `--net=local` or `--no-net`, or set `SSHELL_NO_NET_WARNING=1` |
+| Warning on every `vesyx` launch | Pass `--net`, `--net=local` or `--no-net`, or set `VESYX_NO_NET_WARNING=1` |
 
 ## 4. SDK
 
 ```ts
 import { NetworkGroup, parseNetworkConfig } from "vesyx";
 
-const config = parseNetworkConfig(await fs.readFile("sshell.network.json", "utf8"));
+const config = parseNetworkConfig(await fs.readFile("vesyx.network.json", "utf8"));
 const group = await NetworkGroup.start(config, {
   log: console.error,
   onFlow: (f) => !f.allowed && console.warn("denied", f),

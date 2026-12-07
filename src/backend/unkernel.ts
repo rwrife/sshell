@@ -21,7 +21,7 @@ import type { SandboxBackend, SandboxOptions } from "./types.js";
  * so user API keys (ANTHROPIC_API_KEY, OPENAI_API_KEY, GITHUB_TOKEN, etc.) are
  * never exposed to or persisted inside shared cached layer images.
  */
-const ALLOWED_BUILD_ENV_KEYS = new Set(["SSHELL_PWSH_VERSION"]);
+const ALLOWED_BUILD_ENV_KEYS = new Set(["VESYX_PWSH_VERSION"]);
 
 function extractBuildEnv(
   env?: Record<string, string>,

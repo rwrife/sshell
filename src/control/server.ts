@@ -14,13 +14,13 @@ export interface ControlServerOptions {
   port?: number;
   /** Optional guest HTTP port to proxy non-control routes to over vsock */
   guestPort?: number;
-  /** Optional app label stored in ~/.sshell/session.json */
+  /** Optional app label stored in ~/.vesyx/session.json */
   appName?: string;
-  /** Register this live server in ~/.sshell/session.json so `sshell mcp` can attach */
+  /** Register this live server in ~/.vesyx/session.json so `vesyx mcp` can attach */
   registerSession?: boolean;
   /** Optional custom directory for session.json (primarily for tests) */
   sessionDir?: string;
-  /** Optional callback triggered when POST /__sshell/shutdown is invoked */
+  /** Optional callback triggered when POST /__vesyx/shutdown is invoked */
   onShutdownRequested?: () => void;
   /** Optional guard for managed VM shutdown; throw to leave the VM running. */
   beforeShutdown?: (discard: boolean) => Promise<void>;
@@ -38,7 +38,7 @@ export interface ControlServer {
   readonly token: string;
   /** Base URL on 127.0.0.1 without token */
   readonly url: string;
-  /** Streamable HTTP MCP endpoint URL (`<url>/__sshell/mcp`) */
+  /** Streamable HTTP MCP endpoint URL (`<url>/__vesyx/mcp`) */
   readonly mcpUrl: string;
   /** Authenticated launch URL for opening in a native app window / browser */
   readonly launchUrl: string;
@@ -98,8 +98,8 @@ function sendJson(
 /**
  * Start a localhost-only Host Control & App Proxy server.
  *
- * - Control endpoints under `/__sshell/*` require the per-session secret token
- *   (via Bearer header, `X-SShell-Token`, query `?token=`, or SameSite=Strict cookie).
+ * - Control endpoints under `/__vesyx/*` require the per-session secret token
+ *   (via Bearer header, `X-Vesyx-Token`, query `?token=`, or SameSite=Strict cookie).
  * - When `guestPort` is set, all other routes are proxied straight into the
  *   isolated Linux guest over `vsock` (`vm.fetch`) with zero host network required.
  */
@@ -139,7 +139,7 @@ export async function startControlServer(
     if (authHeader?.startsWith("Bearer ")) {
       if (timingSafeEqualStr(authHeader.slice(7).trim(), token)) return true;
     }
-    const tokenHeader = req.headers["x-sshell-token"];
+    const tokenHeader = req.headers["x-vesyx-token"];
     if (
       typeof tokenHeader === "string" &&
       timingSafeEqualStr(tokenHeader.trim(), token)
@@ -151,7 +151,7 @@ export async function startControlServer(
       return true;
     }
     const cookies = parseCookies(req.headers.cookie);
-    if (cookies.sshell_token && timingSafeEqualStr(cookies.sshell_token, token)) {
+    if (cookies.vesyx_token && timingSafeEqualStr(cookies.vesyx_token, token)) {
       return true;
     }
     return false;
@@ -166,7 +166,7 @@ export async function startControlServer(
     // and redirect to the clean URL so the browser address bar stays tidy.
     if (
       method === "GET" &&
-      !urlObj.pathname.startsWith("/__sshell/") &&
+      !urlObj.pathname.startsWith("/__vesyx/") &&
       urlObj.searchParams.has("token")
     ) {
       const provided = urlObj.searchParams.get("token") ?? "";
@@ -174,7 +174,7 @@ export async function startControlServer(
         urlObj.searchParams.delete("token");
         const cleanLocation = urlObj.pathname + (urlObj.search || "");
         res.writeHead(302, {
-          "Set-Cookie": `sshell_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`,
+          "Set-Cookie": `vesyx_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`,
           Location: cleanLocation || "/",
           "Cache-Control": "no-store",
         });
@@ -183,15 +183,15 @@ export async function startControlServer(
       }
     }
 
-    // ---- Host Control Plane (/ __sshell/*) ----
-    if (urlObj.pathname.startsWith("/__sshell/")) {
+    // ---- Host Control Plane (/ __vesyx/*) ----
+    if (urlObj.pathname.startsWith("/__vesyx/")) {
       if (!isAuthorized(req, urlObj)) {
-        sendJson(res, 401, { error: "Unauthorized: valid sshell token required" });
+        sendJson(res, 401, { error: "Unauthorized: valid vesyx token required" });
         return;
       }
 
       try {
-        if (method === "GET" && urlObj.pathname === "/__sshell/status") {
+        if (method === "GET" && urlObj.pathname === "/__vesyx/status") {
           const changes = session.fs ? await session.fs.collectChanges() : [];
           sendJson(res, 200, {
             distro: session.distro,
@@ -208,7 +208,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "GET" && urlObj.pathname === "/__sshell/changes") {
+        if (method === "GET" && urlObj.pathname === "/__vesyx/changes") {
           if (!session.fs) {
             sendJson(res, 200, {
               workdir: null,
@@ -244,7 +244,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "GET" && urlObj.pathname === "/__sshell/diff") {
+        if (method === "GET" && urlObj.pathname === "/__vesyx/diff") {
           if (!session.fs) {
             sendJson(res, 200, {
               summary: "No host directory mounted (--no-mount).",
@@ -266,7 +266,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "GET" && urlObj.pathname === "/__sshell/events") {
+        if (method === "GET" && urlObj.pathname === "/__vesyx/events") {
           res.writeHead(200, {
             "Content-Type": "text/event-stream; charset=utf-8",
             "Cache-Control": "no-cache, no-transform",
@@ -282,7 +282,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "POST" && urlObj.pathname === "/__sshell/commit") {
+        if (method === "POST" && urlObj.pathname === "/__vesyx/commit") {
           if (!session.fs) {
             sendJson(res, 400, {
               error: "No host directory mounted (--no-mount).",
@@ -323,7 +323,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "POST" && urlObj.pathname === "/__sshell/discard") {
+        if (method === "POST" && urlObj.pathname === "/__vesyx/discard") {
           if (!session.fs) {
             sendJson(res, 400, {
               error: "No host directory mounted (--no-mount).",
@@ -344,7 +344,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "POST" && urlObj.pathname === "/__sshell/exec") {
+        if (method === "POST" && urlObj.pathname === "/__vesyx/exec") {
           const raw = await readRequestBody(req);
           const body = raw.byteLength
             ? (JSON.parse(raw.toString("utf8")) as {
@@ -375,7 +375,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "POST" && urlObj.pathname === "/__sshell/pick-folder") {
+        if (method === "POST" && urlObj.pathname === "/__vesyx/pick-folder") {
           if (!session.fs) {
             sendJson(res, 400, {
               error: "Cannot switch folder when running in --no-mount mode",
@@ -398,7 +398,7 @@ export async function startControlServer(
             }
           }
           const picked = await pickHostFolder(
-            "Choose a folder for SShell Notes",
+            "Choose a folder for Vesyx Notes",
             session.fs.hostDir,
           );
           if (!picked) {
@@ -410,7 +410,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "POST" && urlObj.pathname === "/__sshell/switch-workdir") {
+        if (method === "POST" && urlObj.pathname === "/__vesyx/switch-workdir") {
           if (!session.fs) {
             sendJson(res, 400, {
               error: "Cannot switch workdir when running in --no-mount mode",
@@ -444,7 +444,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "POST" && urlObj.pathname === "/__sshell/mcp") {
+        if (method === "POST" && urlObj.pathname === "/__vesyx/mcp") {
           const raw = await readRequestBody(req);
           let payload: unknown;
           try {
@@ -486,23 +486,23 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "GET" && urlObj.pathname === "/__sshell/mcp-config") {
+        if (method === "GET" && urlObj.pathname === "/__vesyx/mcp-config") {
           const hostOrigin = `http://${req.headers.host || `127.0.0.1:${actualPort}`}`;
-          const liveMcpUrl = `${hostOrigin}/__sshell/mcp`;
+          const liveMcpUrl = `${hostOrigin}/__vesyx/mcp`;
           sendJson(res, 200, {
             mcpUrl: liveMcpUrl,
             token,
             stdioConfig: {
               mcpServers: {
-                sshell: {
-                  command: "sshell",
+                vesyx: {
+                  command: "vesyx",
                   args: ["mcp", "--attach"],
                 },
               },
             },
             httpConfig: {
               mcpServers: {
-                sshell: {
+                vesyx: {
                   url: liveMcpUrl,
                   headers: {
                     Authorization: `Bearer ${token}`,
@@ -514,7 +514,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "POST" && urlObj.pathname === "/__sshell/shutdown") {
+        if (method === "POST" && urlObj.pathname === "/__vesyx/shutdown") {
           const raw = await readRequestBody(req);
           const body = raw.length ? JSON.parse(raw.toString("utf8")) as { discard?: boolean } : {};
           await options.beforeShutdown?.(body.discard === true);
@@ -525,7 +525,7 @@ export async function startControlServer(
           return;
         }
 
-        if (method === "GET" && urlObj.pathname === "/__sshell/console-output" && options.console) {
+        if (method === "GET" && urlObj.pathname === "/__vesyx/console-output" && options.console) {
           sendJson(res, 200, { output: options.console.output() });
           return;
         }
@@ -553,7 +553,7 @@ export async function startControlServer(
             lower === "connection" ||
             lower === "cookie" ||
             lower === "authorization" ||
-            lower === "x-sshell-token" ||
+            lower === "x-vesyx-token" ||
             lower === "content-length" ||
             lower === "transfer-encoding"
           ) {
@@ -589,19 +589,19 @@ export async function startControlServer(
     }
 
     sendJson(res, 200, {
-      name: "sshell",
+      name: "vesyx",
       status: "running",
       workdir: session.fs?.hostDir ?? null,
       mounted: Boolean(session.fs),
       netMode: session.netMode,
       endpoints: [
-        "GET /__sshell/status",
-        "GET /__sshell/changes",
-        "GET /__sshell/diff",
-        "GET /__sshell/events",
-        "POST /__sshell/commit",
-        "POST /__sshell/discard",
-        "POST /__sshell/exec",
+        "GET /__vesyx/status",
+        "GET /__vesyx/changes",
+        "GET /__vesyx/diff",
+        "GET /__vesyx/events",
+        "POST /__vesyx/commit",
+        "POST /__vesyx/discard",
+        "POST /__vesyx/exec",
       ],
     });
   });
@@ -612,8 +612,8 @@ export async function startControlServer(
       const urlObj = new URL(req.url ?? "/", "http://127.0.0.1");
       if (!isAuthorized(req, urlObj)) {
         socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-      } else if (urlObj.pathname === "/__sshell/console" && options.console &&
-                 req.headers.upgrade === "sshell-console") {
+      } else if (urlObj.pathname === "/__vesyx/console" && options.console &&
+                 req.headers.upgrade === "vesyx-console") {
         options.console.connect(socket, head);
       } else {
         socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
@@ -640,14 +640,14 @@ export async function startControlServer(
   const addr = server.address();
   const actualPort = addr && typeof addr === "object" ? addr.port : 0;
   const url = `http://127.0.0.1:${actualPort}`;
-  const mcpUrl = `${url}/__sshell/mcp`;
+  const mcpUrl = `${url}/__vesyx/mcp`;
   const launchUrl = `${url}/?token=${token}`;
 
   if (options.registerSession) {
     await writeActiveSession(
       {
         pid: process.pid,
-        app: options.appName ?? "sshell",
+        app: options.appName ?? "vesyx",
         url,
         mcpUrl,
         token,

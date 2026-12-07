@@ -1,5 +1,5 @@
 /**
- * Public SDK for building isolated, native-feeling applications on top of sshell.
+ * Public SDK for building isolated, native-feeling applications on top of vesyx.
  */
 export { forwardPort, parseForwardSpec, type ForwardSpec, type PortForward, } from "./backend/forward.js";
 export { createNetDevice, DEFAULT_VM_CPUS, DEFAULT_VM_MEMORY_MIB, MAX_VM_CPUS, MAX_VM_MEMORY_MIB, MIN_VM_MEMORY_MIB, parseCpuCount, parseMemoryMiB, resolveNetworkMode, SandboxSession, type ExtraMount, type SandboxSessionOptions, } from "./backend/session.js";
@@ -14,7 +14,7 @@ export { startControlServer, type ControlServer, type ControlServerOptions, } fr
 export { clearActiveSession, getSessionFilePath, readActiveSession, writeActiveSession, type ActiveSessionRecord, } from "./control/session-file.js";
 export { applyPresetsToSession, findPreset, formatPresetsList, LAUNCH_PRESETS, mergePresetConfigs, resolvePresets, type LaunchPreset, type MergedPresetConfig, type PresetSetupStep, } from "./presets/index.js";
 export { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, planPresetLayers, resolveOrBuildPresetLayer, type CachedLayerInfo, type LayerMetadata, type PlanLayersOptions, type PlannedLayer, type ResolvedPresetLayer, type ResolvePresetLayerOptions, } from "./presets/layer-cache.js";
-export { installDesktopApp, installNotesDesktopApp, resolveSshellLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, type DesktopAppSpec, type NotesInstallOptions, type NotesInstallResult, type PlatformSetupOptions, type PlatformSetupResult, } from "./setup/install.js";
+export { installDesktopApp, installNotesDesktopApp, resolveVesyxLauncherCommand, runPlatformSetup, uninstallDesktopApp, uninstallNotesDesktopApp, type DesktopAppSpec, type NotesInstallOptions, type NotesInstallResult, type PlatformSetupOptions, type PlatformSetupResult, } from "./setup/install.js";
 export { pickHostFolder } from "./utils/dialog.js";
 export { generateAppIconIcns, generateAppIconIco } from "./utils/icons.js";
 export { openNativeAppWindow, type LaunchOptions, type LaunchResult, } from "./utils/launcher.js";

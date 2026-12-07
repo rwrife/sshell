@@ -41,7 +41,7 @@ describe("OverlayFs", () => {
   let hostDir: string;
 
   beforeEach(async () => {
-    hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "sshell-overlay-test-"));
+    hostDir = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-overlay-test-"));
     await fsp.writeFile(path.join(hostDir, "hello.txt"), "hello world\n");
     await fsp.mkdir(path.join(hostDir, "nested", "sub"), { recursive: true });
     await fsp.writeFile(path.join(hostDir, "nested", "a.txt"), "file A\n");
@@ -71,10 +71,10 @@ describe("OverlayFs", () => {
       truncate: false,
       append: false,
     });
-    await fh.write!(6, enc.encode("sshell!\n"));
+    await fh.write!(6, enc.encode("vesyx!\n"));
     await fh.close?.();
 
-    expect(await readOverlayText(overlay, "/hello.txt")).toBe("hello sshell!\n");
+    expect(await readOverlayText(overlay, "/hello.txt")).toBe("hello vesyx!\n");
     // Host file must remain completely untouched
     expect(await fsp.readFile(path.join(hostDir, "hello.txt"), "utf8")).toBe(
       "hello world\n",
@@ -88,7 +88,7 @@ describe("OverlayFs", () => {
       entryKind: "file",
     });
     expect(dec.decode(changes[0].originalContent)).toBe("hello world\n");
-    expect(dec.decode(changes[0].content)).toBe("hello sshell!\n");
+    expect(dec.decode(changes[0].content)).toBe("hello vesyx!\n");
   });
 
   it("handles truncate open flag on lower files without touching host disk", async () => {

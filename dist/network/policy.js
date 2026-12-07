@@ -7,10 +7,10 @@ const SERVICE_OFFSET = 10;
 const SERVICE_CIDR = parseCidr(SERVICE_SUBNET);
 /** Gateway address the guest uses for host loopback services. */
 export const HOST_GATEWAY_IP = "10.0.2.2";
-export const INTERNAL_SUFFIX = "sshell.internal";
+export const INTERNAL_SUFFIX = "vesyx.internal";
 export const HOST_ALIASES = new Set([
     `host.${INTERNAL_SUFFIX}`,
-    "host.sshell.local",
+    "host.vesyx.local",
     "host.docker.internal",
 ]);
 /** How long a DNS-selector approval stays valid for new connections. */
