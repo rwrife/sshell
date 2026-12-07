@@ -151,3 +151,17 @@ export {
   type NotesAppOptions,
   type RunningNotesApp,
 } from "./apps/notes/index.js";
+export {
+  ensureDefaultExplorerDir,
+  startExplorerApp,
+  runExplorerAppCli,
+  type ExplorerAppOptions,
+  type RunningExplorerApp,
+  DEFAULT_EXPLORER_HOST_PORT,
+} from "./apps/explorer/index.js";
+export {
+  installExplorerDesktopApp,
+  uninstallExplorerDesktopApp,
+  type ExplorerInstallOptions,
+  type ExplorerInstallResult,
+} from "./setup/install.js";

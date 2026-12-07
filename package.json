@@ -34,6 +34,9 @@
     "setup:notes": "npm run compile && node dist/cli.js app notes install",
     "uninstall:notes": "node dist/cli.js app notes uninstall",
     "notes": "npm run compile && node dist/cli.js notes",
+    "setup:explorer": "npm run compile && node dist/cli.js app explorer install",
+    "uninstall:explorer": "node dist/cli.js app explorer uninstall",
+    "explorer": "npm run compile && node dist/cli.js explorer",
     "bundle": "node scripts/bundle.mjs",
     "sea:blob": "npm run bundle && node --experimental-sea-config sea-config.json",
     "prepublishOnly": "npm run typecheck && npm run compile && npm test"

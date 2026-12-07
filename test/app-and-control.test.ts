@@ -46,6 +46,8 @@ describe("port forward & subcommand CLI parsing", () => {
     const aliasOpts = parseCliArgs(["notes", "--no-open"]);
     expect(aliasOpts.mode).toBe("app");
     expect(aliasOpts.appName).toBe("notes");
+    expect(parseCliArgs(["explorer", "install"]).appName).toBe("explorer");
+    expect(parseCliArgs(["app", "explorer", "--no-open"]).noOpen).toBe(true);
 
     const serveOpts = parseCliArgs([
       "serve",
@@ -354,12 +356,28 @@ describe("Note Taker sandboxed app, Control API & MCP integration", () => {
       expect(restoredRes.status).toBe(200);
       expect(await restoredRes.text()).toContain("Host Welcome");
 
+      // Revert an already-read modified file immediately, including size changes.
+      for (const text of ["short", "# A much longer draft\n".repeat(20)]) {
+        expect((await fetch(`${base}/api/note?path=welcome.md`, {
+          method: "PUT", body: text,
+        })).status).toBe(200);
+        expect(await (await fetch(`${base}/api/note?path=welcome.md`)).text()).toBe(text);
+        expect((await fetch(`${base}/__sshell/discard`, {
+          method: "POST", headers: authHeaders,
+          body: JSON.stringify({ path: "welcome.md" }),
+        })).status).toBe(200);
+        expect(await (await fetch(`${base}/api/note?path=welcome.md`)).text()).toBe(
+          "# Host Welcome\n\nExisting note on host disk.\n",
+        );
+      }
+
       // 11. MCP tool protocol works against the same live sandbox session
       const initMsg = await handleMcpMessage(app.session, {
         jsonrpc: "2.0",
         id: 1,
         method: "initialize",
       });
+
       expect((initMsg?.result as { serverInfo: { name: string } }).serverInfo.name).toBe(
         "sshell",
       );
