@@ -121,8 +121,7 @@ jobs:
       - name: Generate SHA256SUMS.txt
         working-directory: dist-release
         run: |
-          for file in vesyx-*; do cp "$file" "sshell-${file#vesyx-}"; done
-          sha256sum vesyx-* sshell-* > SHA256SUMS.txt
+          sha256sum vesyx-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
@@ -131,5 +130,4 @@ jobs:
           generate_release_notes: true
           files: |
             dist-release/vesyx-*
-            dist-release/sshell-*
             dist-release/SHA256SUMS.txt
