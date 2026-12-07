@@ -3,7 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseCliArgs } from "../src/cli.js";
-import { runSetup, runUninstall } from "../src/setup/install.js";
+import {
+  installDesktopApp,
+  installNotesDesktopApp,
+  runPlatformSetup,
+  uninstallDesktopApp,
+  uninstallNotesDesktopApp,
+} from "../src/setup/install.js";
 import { generateAppIconIcns, generateAppIconIco } from "../src/utils/icons.js";
 
 describe("pure-JS native icon encoders", () => {
@@ -21,10 +27,9 @@ describe("pure-JS native icon encoders", () => {
   it("generates a valid Windows .ico container with embedded PNGs", () => {
     const ico = generateAppIconIco();
     const view = new DataView(ico.buffer, ico.byteOffset);
-    expect(view.getUint16(0, true)).toBe(0); // reserved
-    expect(view.getUint16(2, true)).toBe(1); // ICO type
-    expect(view.getUint16(4, true)).toBe(4); // 32, 64, 128, 256px
-    // First image payload offset starts right after 6 + 4*16 = 70 bytes and begins with PNG header
+    expect(view.getUint16(0, true)).toBe(0);
+    expect(view.getUint16(2, true)).toBe(1);
+    expect(view.getUint16(4, true)).toBe(4);
     const firstOffset = view.getUint32(6 + 12, true);
     expect(firstOffset).toBe(70);
     expect(Array.from(ico.subarray(firstOffset, firstOffset + 4))).toEqual([
@@ -33,7 +38,7 @@ describe("pure-JS native icon encoders", () => {
   });
 });
 
-describe("cross-platform sshell setup & uninstall", () => {
+describe("core sshell setup & separate desktop app installers", () => {
   let tmpRoot: string;
 
   beforeEach(async () => {
@@ -44,31 +49,81 @@ describe("cross-platform sshell setup & uninstall", () => {
     await fsp.rm(tmpRoot, { recursive: true, force: true });
   });
 
-  it("parses setup, uninstall, and --desktop flags", () => {
-    const setupOpts = parseCliArgs([
-      "setup",
+  it("parses core setup vs separate notes install/uninstall CLI subcommands", () => {
+    const setupOpts = parseCliArgs(["setup", "--skip-distro", "--distro", "debian"]);
+    expect(setupOpts.mode).toBe("setup");
+    expect(setupOpts.skipDistro).toBe(true);
+    expect(setupOpts.distro).toBe("debian");
+
+    const notesInstall = parseCliArgs([
+      "app",
+      "notes",
+      "install",
       "--system",
       "--skip-distro",
       "--no-desktop-shortcut",
     ]);
-    expect(setupOpts.mode).toBe("setup");
-    expect(setupOpts.system).toBe(true);
-    expect(setupOpts.skipDistro).toBe(true);
-    expect(setupOpts.desktopShortcut).toBe(false);
+    expect(notesInstall.mode).toBe("app");
+    expect(notesInstall.appName).toBe("notes");
+    expect(notesInstall.appAction).toBe("install");
+    expect(notesInstall.system).toBe(true);
+    expect(notesInstall.skipDistro).toBe(true);
+    expect(notesInstall.desktopShortcut).toBe(false);
+
+    const shorthandUninstall = parseCliArgs(["notes", "uninstall", "--system"]);
+    expect(shorthandUninstall.mode).toBe("app");
+    expect(shorthandUninstall.appName).toBe("notes");
+    expect(shorthandUninstall.appAction).toBe("uninstall");
+    expect(shorthandUninstall.system).toBe(true);
 
     const desktopOpts = parseCliArgs(["notes", "--desktop"]);
     expect(desktopOpts.mode).toBe("app");
     expect(desktopOpts.appName).toBe("notes");
+    expect(desktopOpts.appAction).toBe("run");
     expect(desktopOpts.desktop).toBe(true);
     expect(desktopOpts.explicitWorkdir).toBe(false);
+  });
 
-    const uninstallOpts = parseCliArgs(["uninstall", "--system"]);
-    expect(uninstallOpts.mode).toBe("uninstall");
-    expect(uninstallOpts.system).toBe(true);
+  it("runs core platform setup without creating desktop app launchers", async () => {
+    const res = await runPlatformSetup({ distro: "alpine", skipDistro: true });
+    expect(res.distro).toBe("alpine");
+    expect(res.nodeVersion).toMatch(/^v\d+/);
+    expect(res.distroCached).toBeUndefined();
+  });
+
+  it("installs and uninstalls custom third-party apps built on sshell via installDesktopApp", async () => {
+    const installed = await installDesktopApp({
+      id: "demo-tool",
+      name: "Demo Tool",
+      bundleId: "com.example.demotool",
+      description: "Custom app built on sshell",
+      version: "1.0.0",
+      executable: process.execPath,
+      args: ["/tmp/demo-tool.js"],
+      platform: "darwin",
+      installRoot: tmpRoot,
+    });
+
+    const appBundle = path.join(tmpRoot, "Demo Tool.app");
+    expect(installed).toEqual([appBundle]);
+    const plist = await fsp.readFile(
+      path.join(appBundle, "Contents", "Info.plist"),
+      "utf8",
+    );
+    expect(plist).toContain("<string>Demo Tool</string>");
+    expect(plist).toContain("<string>com.example.demotool</string>");
+
+    const removed = await uninstallDesktopApp({
+      id: "demo-tool",
+      name: "Demo Tool",
+      platform: "darwin",
+      installRoot: tmpRoot,
+    });
+    expect(removed).toEqual([appBundle]);
   });
 
   it("creates and cleanly removes macOS SShell Notes.app bundle", async () => {
-    const res = await runSetup({
+    const res = await installNotesDesktopApp({
       platform: "darwin",
       skipDistro: true,
       installRoot: tmpRoot,
@@ -95,7 +150,7 @@ describe("cross-platform sshell setup & uninstall", () => {
     );
     expect(launcher).toContain("--desktop");
 
-    const removed = await runUninstall({
+    const removed = await uninstallNotesDesktopApp({
       platform: "darwin",
       installRoot: tmpRoot,
     });
@@ -104,17 +159,17 @@ describe("cross-platform sshell setup & uninstall", () => {
   });
 
   it("creates and cleanly removes Windows hidden VBScript launcher and .ico icon", async () => {
-    const res = await runSetup({
+    const res = await installNotesDesktopApp({
       platform: "win32",
       skipDistro: true,
       installRoot: tmpRoot,
     });
 
-    const supportDir = path.join(tmpRoot, "sshell", "notes");
+    const supportDir = path.join(tmpRoot, "sshell", "apps", "sshell-notes");
     expect(res.installedPaths).toContain(supportDir);
 
     const vbs = await fsp.readFile(
-      path.join(supportDir, "launch-notes.vbs"),
+      path.join(supportDir, "launch-sshell-notes.vbs"),
       "utf8",
     );
     expect(vbs).toContain("WScript.Shell");
@@ -123,7 +178,7 @@ describe("cross-platform sshell setup & uninstall", () => {
     const ico = await fsp.readFile(path.join(supportDir, "sshell-notes.ico"));
     expect(ico.byteLength).toBeGreaterThan(100);
 
-    const removed = await runUninstall({
+    const removed = await uninstallNotesDesktopApp({
       platform: "win32",
       installRoot: tmpRoot,
     });
@@ -131,7 +186,7 @@ describe("cross-platform sshell setup & uninstall", () => {
   });
 
   it("creates and cleanly removes Linux .desktop entry and PNG icon", async () => {
-    const res = await runSetup({
+    const res = await installNotesDesktopApp({
       platform: "linux",
       skipDistro: true,
       installRoot: tmpRoot,
@@ -153,7 +208,7 @@ describe("cross-platform sshell setup & uninstall", () => {
     expect(desktopContent).toContain("Terminal=false");
     expect(desktopContent).toContain("--desktop");
 
-    const removed = await runUninstall({
+    const removed = await uninstallNotesDesktopApp({
       platform: "linux",
       installRoot: tmpRoot,
     });

@@ -25,13 +25,19 @@ import {
 } from "./fs/commit.js";
 import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs, type FsChange } from "./fs/overlay-fs.js";
-import { runSetup, runUninstall } from "./setup/install.js";
+import {
+  installNotesDesktopApp,
+  runPlatformSetup,
+  uninstallNotesDesktopApp,
+} from "./setup/install.js";
 
-export type CliMode = "shell" | "app" | "serve" | "mcp" | "setup" | "uninstall";
+export type CliMode = "shell" | "app" | "serve" | "mcp" | "setup";
+export type AppAction = "run" | "install" | "uninstall";
 
 export interface CliOptions {
   mode: CliMode;
   appName?: string;
+  appAction: AppAction;
   distro: DistroName;
   enableNet: boolean;
   dryRun: boolean;
@@ -58,25 +64,28 @@ export interface CliOptions {
 
 export const HELP_TEXT = `Usage:
   sshell [options] [-- <command...>]
-  sshell notes [options]         Launch the sandboxed Note Taker desktop UX
-  sshell app notes [options]     Alias for "sshell notes"
-  sshell setup [options]         Install desktop icon/launcher & pre-cache Linux VM
-  sshell uninstall [options]     Remove desktop icon/launcher installed by setup
-  sshell serve [options]         Run a warm sandbox with Local Control HTTP API
-  sshell mcp [options]           Run sshell as a stdio MCP server for AI agents
+  sshell setup [options]                   Prepare sshell (pre-cache offline Linux VM)
+  sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
+  sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
+
+Demo App (separate installer built on top of sshell):
+  sshell app notes [options]               Run the sandboxed Note Taker demo app
+  sshell app notes install [options]       Install the SShell Notes desktop app icon/launcher
+  sshell app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
+  sshell notes [install|uninstall]         Shorthand for "sshell app notes ..."
 
 Options:
   --distro <name>        Guest Linux distro: alpine (default) | debian
   --net                  Enable host networking inside the sandbox (off by default)
   --forward <host:guest> Forward 127.0.0.1:<host> to guest:<guest> over vsock (repeatable)
-  --port <port>          Host port for "notes" or "serve" (notes defaults to 4321)
+  --port <port>          Host port for "app notes" or "serve" (notes defaults to 4321)
   --desktop              Desktop launch mode (uses ~/Documents/SShell Notes if no --workdir)
   --browser              Open in default browser instead of native app window (for PWA install)
-  --no-open              Do not auto-open the native app window for "notes"
+  --no-open              Do not auto-open the native app window for "app notes"
   --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
-  --skip-distro          Skip pre-caching Linux distro image during "setup"
-  --no-desktop-shortcut  Skip Desktop shortcut on Windows during "setup"
-  --attach               Attach "mcp" to a live running SShell Notes / serve VM
+  --skip-distro          Skip pre-caching Linux distro image during setup/install
+  --no-desktop-shortcut  Skip Desktop shortcut on Windows during app install
+  --attach               Attach "mcp" to a live running sshell app / serve VM
   --standalone           Force "mcp" to boot its own dedicated VM
   --print-config         Print ready-to-paste MCP client JSON configuration
   --url <url>            Explicit live server MCP URL for "mcp --attach"
@@ -94,6 +103,7 @@ export function parseCliArgs(
 ): CliOptions {
   const opts: CliOptions = {
     mode: "shell",
+    appAction: "run",
     distro: "alpine",
     enableNet: false,
     dryRun: false,
@@ -265,11 +275,21 @@ export function parseCliArgs(
         }
         opts.mode = "app";
         opts.appName = appName;
+        const next = argv[i + 1];
+        if (next === "install" || next === "uninstall") {
+          opts.appAction = next;
+          i++;
+        }
         continue;
       }
       if (arg === "notes") {
         opts.mode = "app";
         opts.appName = "notes";
+        const next = argv[i + 1];
+        if (next === "install" || next === "uninstall") {
+          opts.appAction = next;
+          i++;
+        }
         continue;
       }
       if (arg === "serve") {
@@ -282,10 +302,6 @@ export function parseCliArgs(
       }
       if (arg === "setup") {
         opts.mode = "setup";
-        continue;
-      }
-      if (arg === "uninstall") {
-        opts.mode = "uninstall";
         continue;
       }
     }
@@ -479,11 +495,46 @@ export async function runCli(
     return 0;
   }
 
-  // Setup & Uninstall subcommands (do not require cwd validation)
+  // Core sshell platform setup (pre-caches offline Linux VM without installing demo apps)
   if (opts.mode === "setup") {
     try {
-      process.stdout.write("Setting up sshell and SShell Notes desktop app...\n");
-      const res = await runSetup({
+      process.stdout.write("Setting up sshell secure shell runtime...\n");
+      const res = await runPlatformSetup({
+        distro: opts.distro,
+        skipDistro: opts.skipDistro,
+      });
+      process.stdout.write(`  Node.js:    ${res.nodeVersion}\n`);
+      if (res.distroCached) {
+        process.stdout.write(
+          `  Linux VM:   Cached ${res.distro} image (${res.distroCached})\n`,
+        );
+      }
+      process.stdout.write(
+        "\nReady! Run `sshell` to launch an ephemeral Linux shell.\n" +
+          "To try the demo desktop app built on sshell, run: `sshell app notes install`\n",
+      );
+      return 0;
+    } catch (err) {
+      process.stderr.write(
+        `sshell: setup failed: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
+      return 1;
+    }
+  }
+
+  // Separate demo app install / uninstall paths (do not require cwd validation)
+  if (opts.mode === "app" && opts.appAction === "install") {
+    if (opts.appName !== "notes") {
+      process.stderr.write(
+        `sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`,
+      );
+      return 2;
+    }
+    try {
+      process.stdout.write(
+        "Installing SShell Notes (demo desktop app built on sshell)...\n",
+      );
+      const res = await installNotesDesktopApp({
         distro: opts.distro,
         skipDistro: opts.skipDistro,
         system: opts.system,
@@ -491,7 +542,9 @@ export async function runCli(
         workdir: opts.explicitWorkdir ? opts.workdir : undefined,
       });
       if (res.distroCached) {
-        process.stdout.write(`  Linux VM:   Cached ${opts.distro} image (${res.distroCached})\n`);
+        process.stdout.write(
+          `  Linux VM:   Cached ${opts.distro} image (${res.distroCached})\n`,
+        );
       }
       process.stdout.write(`  Notes dir:  ${res.notesDir}\n`);
       for (const p of res.installedPaths) {
@@ -513,17 +566,25 @@ export async function runCli(
       return 0;
     } catch (err) {
       process.stderr.write(
-        `sshell: setup failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        `sshell: app install failed: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
   }
 
-  if (opts.mode === "uninstall") {
+  if (opts.mode === "app" && opts.appAction === "uninstall") {
+    if (opts.appName !== "notes") {
+      process.stderr.write(
+        `sshell: unknown app ${JSON.stringify(opts.appName)}. Available demo apps: notes\n`,
+      );
+      return 2;
+    }
     try {
-      const removed = await runUninstall({ system: opts.system });
+      const removed = await uninstallNotesDesktopApp({ system: opts.system });
       if (removed.length === 0) {
-        process.stdout.write("No installed SShell Notes desktop launcher found.\n");
+        process.stdout.write(
+          "No installed SShell Notes desktop launcher found.\n",
+        );
       } else {
         for (const p of removed) {
           process.stdout.write(`Removed: ${p}\n`);
@@ -533,7 +594,7 @@ export async function runCli(
       return 0;
     } catch (err) {
       process.stderr.write(
-        `sshell: uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        `sshell: app uninstall failed: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       return 1;
     }
