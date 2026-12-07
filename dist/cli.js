@@ -17,6 +17,9 @@ import { readActiveSession } from "./control/session-file.js";
 import { commitChanges, commitOverlay, ConflictError, SecurityError, } from "./fs/commit.js";
 import { formatChangesDiff, formatSummary } from "./fs/diff.js";
 import { OverlayFs } from "./fs/overlay-fs.js";
+import { attachConsole } from "./instances/console.js";
+import { runInstanceCommand, runInstanceWorker, startInstance, } from "./instances/manager.js";
+import { validateInstanceName } from "./instances/registry.js";
 import { runNetworkCli } from "./network/cli.js";
 import { formatPresetsList, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
 import { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, } from "./presets/layer-cache.js";
@@ -28,6 +31,11 @@ export const HELP_TEXT = `Usage:
   sshell cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
   sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
   sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
+  sshell vm start [--name <name>] [options] Start a detached VM (generated name if omitted)
+  sshell vm list                          List managed instances and states
+  sshell vm status|attach|stop|rm <name>    Inspect, reconnect, stop or remove an instance
+  sshell vm exec <name> -- <command...>    Execute a command inside a running instance
+  sshell vm diff|commit|logs <name>        Review/save mounted changes or replay console output
   sshell network <validate|check|up> [file] Run multiple VMs on managed private networks
                                            (see "sshell network --help")
 
@@ -44,6 +52,10 @@ Demo App (separate installer built on top of sshell):
 Missing Linux images are downloaded automatically on first launch.
 
 Options:
+  -d, --background       Start a managed shell VM detached from this terminal
+  --name <name>          Name a managed VM (without -d, attach immediately)
+  --discard              Explicitly discard pending changes when using "vm stop"
+                         In "vm attach", press Ctrl+] to detach without stopping the VM
   --preset <name>        Premade launch config with auto-installed tools (repeatable/comma-separated):
                          claude | codex | copilot | antigravity | opencode | powershell | node | python | dev
   --list-presets         Print all available premade launch presets and exit
@@ -84,8 +96,12 @@ function parseNetMode(val) {
     throw new Error(`Invalid --net value ${JSON.stringify(val)}. Expected "none", "local", or "full".`);
 }
 export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
+    let explicitInstanceName = false;
     const opts = {
         mode: "shell",
+        vmAction: "list",
+        background: false,
+        discard: false,
         appAction: "run",
         cacheAction: "list",
         distro: "alpine",
@@ -130,6 +146,22 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
         }
         if (arg === "-v" || arg === "--version") {
             opts.showVersion = true;
+            continue;
+        }
+        if (arg === "-d" || arg === "--background") {
+            opts.background = true;
+            continue;
+        }
+        if (arg === "--discard") {
+            opts.discard = true;
+            continue;
+        }
+        if (arg === "--name" || arg.startsWith("--name=")) {
+            const value = arg === "--name" ? argv[++i] : arg.slice("--name=".length);
+            if (!value)
+                throw new Error("Missing instance name for --name.");
+            opts.instanceName = validateInstanceName(value);
+            explicitInstanceName = true;
             continue;
         }
         if (arg === "--net") {
@@ -333,6 +365,24 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
         }
         // Subcommand dispatch (only when still in default shell mode)
         if (opts.mode === "shell") {
+            if (arg === "vm") {
+                opts.mode = "vm";
+                const action = argv[i + 1];
+                if (action && !action.startsWith("-")) {
+                    if (!["start", "list", "status", "attach", "stop", "rm", "exec", "diff", "commit", "logs"].includes(action)) {
+                        throw new Error(`Unknown vm action: ${action}`);
+                    }
+                    opts.vmAction = action;
+                    i++;
+                }
+                if (opts.vmAction !== "start" && opts.vmAction !== "list") {
+                    const name = argv[++i];
+                    if (!name)
+                        throw new Error(`Missing instance name for vm ${opts.vmAction}.`);
+                    opts.instanceName = validateInstanceName(name);
+                }
+                continue;
+            }
             if (arg === "app") {
                 const appName = argv[++i];
                 if (!appName || appName.startsWith("-")) {
@@ -392,12 +442,34 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
                 continue;
             }
         }
+        if (opts.mode === "vm" && opts.vmAction !== "start" && opts.vmAction !== "exec") {
+            throw new Error(`Unexpected argument for vm ${opts.vmAction}: ${arg}`);
+        }
         // Bare positional tokens treated as guest command to run
         opts.command = argv.slice(i);
         break;
     }
     if (!opts.mount && opts.explicitWorkdir) {
         throw new Error("Cannot combine --no-mount with --mount or --workdir.");
+    }
+    if ((opts.background || opts.instanceName) && opts.mode !== "shell" && opts.mode !== "vm") {
+        throw new Error("--background and --name are supported only for shell VMs or vm start.");
+    }
+    if (opts.mode === "vm" && opts.vmAction !== "start" && (explicitInstanceName || opts.background)) {
+        throw new Error("--name and --background are launch options; use the positional instance name for management commands.");
+    }
+    if (opts.discard && !(opts.mode === "vm" && opts.vmAction === "stop")) {
+        throw new Error("--discard is only supported by vm stop.");
+    }
+    if (opts.mode === "vm" && opts.vmAction === "exec" && !opts.command?.length) {
+        throw new Error("vm exec requires a command after --.");
+    }
+    if (opts.mode === "vm" && opts.vmAction !== "start" && opts.vmAction !== "exec" && opts.command) {
+        throw new Error(`vm ${opts.vmAction} does not accept a guest command.`);
+    }
+    if ((opts.background || opts.instanceName || (opts.mode === "vm" && opts.vmAction === "start")) &&
+        (opts.autoDiscard || opts.dryRun)) {
+        throw new Error("Managed VMs use vm diff/commit/stop --discard, not --dry-run or --auto-discard.");
     }
     // Validate and apply preset defaults (explicit --distro always wins; the
     // network default is already wide open, so presets never change it)
@@ -579,6 +651,11 @@ async function runMcpMode(opts, workdir, presets) {
     }
 }
 export async function runCli(argv, deps = {}) {
+    if (argv[0] === "--instance-worker") {
+        if (argv.length !== 2)
+            throw new Error("Invalid instance worker arguments.");
+        return runInstanceWorker(validateInstanceName(argv[1]));
+    }
     let opts;
     try {
         opts = parseCliArgs(argv);
@@ -594,6 +671,15 @@ export async function runCli(argv, deps = {}) {
     if (opts.showVersion) {
         process.stdout.write(`sshell ${pkg.version}\n`);
         return 0;
+    }
+    if (opts.mode === "vm" && opts.vmAction !== "start") {
+        try {
+            return await runInstanceCommand(opts);
+        }
+        catch (err) {
+            process.stderr.write(`sshell: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
     }
     if (opts.mode === "network") {
         return await runNetworkCli(opts.networkArgs ?? []);
@@ -785,6 +871,22 @@ export async function runCli(argv, deps = {}) {
     }
     const resolvedPresets = opts.presets.length > 0 ? resolvePresets(opts.presets) : [];
     const mergedPresets = mergePresetConfigs(resolvedPresets);
+    if (opts.mode === "vm" || (opts.mode === "shell" && (opts.background || opts.instanceName))) {
+        try {
+            opts.workdir = workdir ?? process.cwd();
+            if (opts.mode === "vm")
+                return await runInstanceCommand(opts);
+            const record = await startInstance(opts);
+            process.stdout.write(`${record.name}\n`);
+            if (opts.background)
+                return 0;
+            return await attachConsole({ url: record.url, token: record.token });
+        }
+        catch (err) {
+            process.stderr.write(`sshell: instance error: ${err instanceof Error ? err.message : String(err)}\n`);
+            return 1;
+        }
+    }
     if (opts.mode === "serve") {
         warnIfImplicitFullNetwork(opts);
         try {

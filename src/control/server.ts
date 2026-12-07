@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import http from "node:http";
+import type { Duplex } from "node:stream";
 import type { SandboxSession } from "../backend/session.js";
 import { commitOverlay, ConflictError, SecurityError } from "../fs/commit.js";
 import { formatChangesDiff, formatSummary, isBinaryBuffer } from "../fs/diff.js";
@@ -21,6 +22,15 @@ export interface ControlServerOptions {
   sessionDir?: string;
   /** Optional callback triggered when POST /__sshell/shutdown is invoked */
   onShutdownRequested?: () => void;
+  /** Optional guard for managed VM shutdown; throw to leave the VM running. */
+  beforeShutdown?: (discard: boolean) => Promise<void>;
+  /** Runtime environment inherited by commands in a managed instance. */
+  execEnv?: Record<string, string>;
+  /** Persistent console owned by a managed VM supervisor. */
+  console?: {
+    connect(socket: Duplex, head: Buffer): void;
+    output(): string;
+  };
 }
 
 export interface ControlServer {
@@ -348,10 +358,12 @@ export async function startControlServer(
           if (typeof body.shell === "string") {
             result = await session.exec("/bin/sh", ["-c", body.shell], {
               cwd: body.cwd,
+              env: options.execEnv,
             });
           } else if (typeof body.cmd === "string" && body.cmd.length > 0) {
             result = await session.exec(body.cmd, body.args ?? [], {
               cwd: body.cwd,
+              env: options.execEnv,
             });
           } else {
             sendJson(res, 400, {
@@ -503,10 +515,18 @@ export async function startControlServer(
         }
 
         if (method === "POST" && urlObj.pathname === "/__sshell/shutdown") {
+          const raw = await readRequestBody(req);
+          const body = raw.length ? JSON.parse(raw.toString("utf8")) as { discard?: boolean } : {};
+          await options.beforeShutdown?.(body.discard === true);
           sendJson(res, 200, { ok: true });
           if (onShutdownRequested) {
             setTimeout(onShutdownRequested, 50);
           }
+          return;
+        }
+
+        if (method === "GET" && urlObj.pathname === "/__sshell/console-output" && options.console) {
+          sendJson(res, 200, { output: options.console.output() });
           return;
         }
 
@@ -584,6 +604,23 @@ export async function startControlServer(
         "POST /__sshell/exec",
       ],
     });
+  });
+
+  server.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => { /* A disconnected console must not stop the server. */ });
+    try {
+      const urlObj = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (!isAuthorized(req, urlObj)) {
+        socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      } else if (urlObj.pathname === "/__sshell/console" && options.console &&
+                 req.headers.upgrade === "sshell-console") {
+        options.console.connect(socket, head);
+      } else {
+        socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      }
+    } catch {
+      socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    }
   });
 
   await new Promise<void>((resolve, reject) => {

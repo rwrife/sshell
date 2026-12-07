@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import type { SandboxSession } from "../backend/session.js";
 export interface ControlServerOptions {
     session: SandboxSession;
@@ -13,6 +14,15 @@ export interface ControlServerOptions {
     sessionDir?: string;
     /** Optional callback triggered when POST /__sshell/shutdown is invoked */
     onShutdownRequested?: () => void;
+    /** Optional guard for managed VM shutdown; throw to leave the VM running. */
+    beforeShutdown?: (discard: boolean) => Promise<void>;
+    /** Runtime environment inherited by commands in a managed instance. */
+    execEnv?: Record<string, string>;
+    /** Persistent console owned by a managed VM supervisor. */
+    console?: {
+        connect(socket: Duplex, head: Buffer): void;
+        output(): string;
+    };
 }
 export interface ControlServer {
     readonly port: number;

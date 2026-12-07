@@ -82,6 +82,36 @@ Type `d` to inspect the diff, `y` to write changes to disk, or press **Enter** (
 
 ---
 
+## Background VM Instances
+
+Leave a VM running independently of your terminal, optionally give it a name, and reconnect to its **same console** later:
+
+```sh
+sshell -d --name dev --preset node        # named, detached VM
+sshell vm start --no-mount               # detached VM with a generated vm-<id> name
+sshell --name scratch                    # start managed VM and attach immediately
+sshell vm list                           # all managed instances and observed states
+sshell vm status dev                     # JSON state, resources, forwards and pending changes
+sshell vm attach dev                     # reconnect; Ctrl+] detaches without stopping
+sshell vm exec dev -- node --version      # separate command in the same VM
+sshell vm logs dev                       # last 256 KiB of live console output
+sshell vm diff dev                       # review mounted-file changes
+sshell vm commit dev                     # explicitly save mounted-file changes to the host
+sshell vm stop dev                       # refuses if mounted-file changes are pending
+sshell vm stop dev --discard             # explicitly stop and discard pending changes
+sshell vm rm dev                         # remove a stopped/failed instance record and logs
+```
+
+`vm start` accepts the same distro, preset, environment, CPU, RAM, mount, networking, cache and port-forward flags as an ordinary shell. Names use 1–63 lowercase letters, digits, `_` or `-`, starting with a letter or digit. Existing names are never silently reused. Plain `sshell` remains ephemeral and retains its existing exit/commit prompt.
+
+Each instance has its own detached supervisor, private registry directory and authenticated loopback control server. Closing the terminal, losing a console connection, or pressing **Ctrl+]** does not stop the VM. Only one console client can attach at a time; terminal resizing and a bounded output replay are supported. Exiting the guest shell ends that console, **not** the VM: `vm exec`, `diff`, `commit` and `stop` remain available. Use a new instance for a new interactive console.
+
+**Running is not saved:** guest RAM, shell state and uncommitted changes survive detaching, but not stopping, a supervisor crash, logout policies that kill user processes, or a host reboot. There is no snapshot/resume or automatic restart. Only `vm commit` persists mounted-file changes; guest-root edits are always volatile. Runtime environment values travel to the supervisor over a private pipe, not in command-line arguments or registry files. Console replay can contain command output, including secrets, and is held in memory only.
+
+Records and startup diagnostics live in `~/.sshell/instances/<name>/` (override the registry root with `SSHELL_INSTANCE_DIR`). Status detects dead supervisors and reports unreachable live endpoints without killing possibly recycled PIDs. Managed instances do not overwrite the Notes/`serve` MCP discovery file. The implementation and follow-up boundaries are described in [the background VM design](BACKGROUND_VMS.md).
+
+---
+
 ## 🚀 Premade Launch Presets (`--preset`)
 
 Pass `--preset <name>` to automatically configure the recommended Linux distro, networking, allowlisted API key forwarding, and tool installation inside the ephemeral VM before dropping you into `/work`. Your host disk stays Copy-on-Write protected the entire time.
