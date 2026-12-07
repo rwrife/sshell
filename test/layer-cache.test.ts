@@ -266,6 +266,11 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
         expect(chained).toBeDefined();
         expect(chained!.cachedCount).toBe(2);
         expect(chained!.builtCount).toBe(1);
+        // Cloned layers must stay sparse (~MiBs allocated of a 4 GiB image), not full copies.
+        const leafStat = await fsp.stat(chained!.layerPath);
+        if (typeof leafStat.blocks === "number") {
+          expect(leafStat.blocks * 512).toBeLessThan(256 * 1024 * 1024);
+        }
         mark("chained build 1 layer");
 
         // Verify a fresh session booted from the chained layer has BOTH base & child tools

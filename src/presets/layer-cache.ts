@@ -346,14 +346,30 @@ async function cloneSparseWindows(
  * Copy a cached parent layer image into a new writable build image while
  * preserving sparseness (the ext4 template has a 4 GiB logical size with only
  * ~2 MiB allocated):
- * - APFS / Btrfs / XFS: zero-copy CoW reflink (`COPYFILE_FICLONE`)
+ * - macOS APFS: zero-copy `clonefile(2)` via `cp -c`
+ * - Btrfs / XFS: zero-copy CoW reflink (`COPYFILE_FICLONE_FORCE`)
  * - Linux ext4 / tmpfs: `cp --sparse=always` (kernel `SEEK_DATA`/`SEEK_HOLE`)
  * - Windows NTFS: `fsutil sparse queryrange` + `fsutil sparse setflag`
  * - Fallback: standard `fsp.copyFile`
+ *
+ * Plain `COPYFILE_FICLONE` must not be used: libuv silently degrades it to a
+ * full non-sparse copy, which skips every sparse path above, costs 4 GiB of
+ * disk per layer, and makes Windows builders zero-fill NTFS on write.
  */
 async function cloneLayerImage(src: string, dest: string): Promise<void> {
+  if (process.platform === "darwin") {
+    // Node's COPYFILE_FICLONE does not clone on macOS: it silently falls back
+    // to a full, non-sparse 4 GiB copy. `cp -c` uses clonefile(2) on APFS.
+    try {
+      await execFileAsync("cp", ["-c", "--", src, dest]);
+      return;
+    } catch {
+      await fsp.rm(dest, { force: true }).catch(() => {});
+    }
+  }
+
   try {
-    await fsp.copyFile(src, dest, fs.constants.COPYFILE_FICLONE);
+    await fsp.copyFile(src, dest, fs.constants.COPYFILE_FICLONE_FORCE);
     return;
   } catch {
     // Reflink unavailable on this filesystem; fall through to sparse copy
