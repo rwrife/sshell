@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.jpg" alt="sshell — Cross-Platform Ephemeral Secure Shell" width="100%" />
+  <img src="assets/hero.jpg" alt="Vesyx — Instant Linux. Isolated execution." width="100%" />
 </p>
 
 <h3 align="center">A disposable Linux sandbox for your folder. Nothing touches your disk until you say so.</h3>
@@ -14,10 +14,10 @@
 
 ---
 
-## Why sshell?
+## Why Vesyx?
 
 Running an AI coding agent, an unfamiliar install script or a risky refactor on
-your real files is a gamble. `sshell` boots a real Linux kernel (compiled to
+your real files is a gamble. `vesyx` boots a real Linux kernel (compiled to
 WebAssembly) in under a second, mounts your current folder at `/work`, and
 records every write, rename and delete **in memory**. When you exit, you see
 exactly what changed and choose whether to keep it.
@@ -35,12 +35,14 @@ exactly what changed and choose whether to keep it.
 
 ## ⚡ Quick start
 
+Vesyx (formerly `sshell`) supports `vesyx`, `ves`, and the legacy `sshell` command. Existing runtime data, cache paths, desktop launchers, environment variables, and MCP/HTTP endpoints remain compatible. The repository retains its existing install URL during the transition.
+
 Requires **Node.js 24+** (`node -v`).
 
 ```sh
 npm install -g github:rwrife/sshell
 cd ~/some/project
-sshell --no-net
+vesyx --no-net
 ```
 
 The first launch downloads a small Linux image (~4 MB) and caches it; later
@@ -53,7 +55,7 @@ rm README.md          # go ahead: your real file is untouched
 exit
 ```
 
-sshell shows what changed and asks before writing anything:
+vesyx shows what changed and asks before writing anything:
 
 ```text
 Session changes:
@@ -66,7 +68,7 @@ Apply changes to /Users/you/some/project? [y]es / [d]iff / [N]o:
 Press `d` to see the diff, `y` to apply, or **Enter** to discard everything.
 
 > Without `--no-net`, the VM has full network access (internet, LAN and your
-> machine's local services) and sshell prints a warning. Use `--net=local` for
+> machine's local services) and vesyx prints a warning. Use `--net=local` for
 > host services only, or `--net` to acknowledge full access.
 
 ### Getting started with Claude Code or Codex
@@ -80,7 +82,7 @@ reaches your disk.
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...    # forwarded into the VM
 cd ~/projects/my-repo
-sshell --preset claude --net           # first run installs Claude Code, then it's cached
+vesyx --preset claude --net           # first run installs Claude Code, then it's cached
 claude                                 # inside the VM, in /work
 exit                                   # review: [y]es / [d]iff / [N]o
 ```
@@ -90,7 +92,7 @@ exit                                   # review: [y]es / [d]iff / [N]o
 ```sh
 export OPENAI_API_KEY=sk-...           # forwarded into the VM
 cd ~/projects/my-repo
-sshell --preset codex --net
+vesyx --preset codex --net
 codex                                  # inside the VM, in /work
 exit
 ```
@@ -99,8 +101,8 @@ You can also launch the agent directly and land on the review prompt when it
 quits:
 
 ```sh
-sshell --preset claude --net -- claude
-sshell --preset codex --net -- codex
+vesyx --preset claude --net -- claude
+vesyx --preset codex --net -- codex
 ```
 
 The first run of a preset needs internet access and takes a minute or two;
@@ -115,36 +117,36 @@ Gemini (`antigravity`) and OpenCode work the same way; see
 **Run a sketchy install script and see what it would do**
 
 ```sh
-sshell --no-net --dry-run -- sh -x ./install.sh   # prints the full diff, never writes
+vesyx --no-net --dry-run -- sh -x ./install.sh   # prints the full diff, never writes
 ```
 
 **Run tests offline and throw away the side effects**
 
 ```sh
-sshell --no-net --auto-discard -- sh -c "cd /work && ./run-tests.sh"
+vesyx --no-net --auto-discard -- sh -c "cd /work && ./run-tests.sh"
 echo $?                       # the guest's exit code
 ```
 
 **Preview a web server running inside the VM**
 
 ```sh
-sshell --preset python --forward 8080:8000 -- python3 -m http.server 8000 --bind 127.0.0.1
+vesyx --preset python --forward 8080:8000 -- python3 -m http.server 8000 --bind 127.0.0.1
 # open http://127.0.0.1:8080
 ```
 
 **A throwaway Linux box with no files and no network**
 
 ```sh
-sshell --no-mount --no-net
+vesyx --no-mount --no-net
 ```
 
 **Keep a VM running after you close the terminal**
 
 ```sh
-sshell -d --name dev --preset node     # start in the background
-sshell vm attach dev                   # reconnect later (Ctrl+] to detach)
-sshell vm diff dev && sshell vm commit dev
-sshell vm stop dev
+vesyx -d --name dev --preset node     # start in the background
+vesyx vm attach dev                   # reconnect later (Ctrl+] to detach)
+vesyx vm diff dev && vesyx vm commit dev
+vesyx vm stop dev
 ```
 
 ## 🧭 Advanced scenarios
@@ -155,7 +157,7 @@ Each scenario links to step-by-step setup in the
 | I want to… | How |
 | --- | --- |
 | Choose what the VM can see: another folder, no files, host-only or no network | [Shell options](docs/advanced-features.md#2-shell-options) |
-| Use sshell in scripts and CI, and understand when changes are kept | [Scripting and CI](docs/advanced-features.md#3-scripting-ci-and-one-shot-commands) |
+| Use vesyx in scripts and CI, and understand when changes are kept | [Scripting and CI](docs/advanced-features.md#3-scripting-ci-and-one-shot-commands) |
 | Run Claude Code, Codex, Copilot, Gemini, PowerShell, Node or Python with one flag | [Presets](docs/advanced-features.md#5-presets-ai-coding-agents-and-toolchains) |
 | Prepare a laptop to work fully offline | [Layer caching and offline use](docs/advanced-features.md#6-preset-layer-caching-and-offline-use) |
 | Leave an agent or dev server running, reattach later, commit at the end | [Background VMs](docs/advanced-features.md#7-background-vms) |
@@ -177,4 +179,4 @@ Each scenario links to step-by-step setup in the
 - [Background VM design](BACKGROUND_VMS.md) · [Original build plan](BUILD_PLAN.md)
 
 Contributing: `npm ci && npm run typecheck && npm test`. See
-[Developing sshell itself](docs/advanced-features.md#15-developing-sshell-itself).
+[Developing vesyx itself](docs/advanced-features.md#15-developing-vesyx-itself).
