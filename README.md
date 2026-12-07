@@ -82,16 +82,19 @@ Beyond an interactive secure shell, `sshell` provides an **SDK and runtime for b
 
 ## 1. Installing & Setting Up the `sshell` Terminal Application
 
-### Option A: Install via npm / Source (macOS, Windows, Linux)
+### Option A: Install Directly from GitHub via npm (macOS, Windows, Linux)
 
-Requires **Node.js 24+** (`node -v`).
+Requires **Node.js 24+** (`node -v`). No npm registry publish required — `npm` clones the repository and automatically compiles TypeScript via the `"prepare"` script:
 
 ```sh
-git clone https://github.com/rwrife/sshell.git
-cd sshell
-npm install
-npm run build
-npm link        # installs the `sshell` command globally on your PATH
+# Install globally from GitHub (public repo or HTTPS git credentials)
+npm install -g github:rwrife/sshell
+
+# Or over SSH (recommended for private repos)
+npm install -g git+ssh://git@github.com/rwrife/sshell.git
+
+# Or pin to a specific release tag / branch
+npm install -g github:rwrife/sshell#v0.1.0
 ```
 
 Verify the CLI is installed:
@@ -101,7 +104,7 @@ sshell --version
 sshell --help
 ```
 
-*(Once published to npm, installing collapses to `npm install -g sshell`.)*
+*(Alternatively, for local development from a cloned checkout: `git clone https://github.com/rwrife/sshell.git && cd sshell && npm install && npm run build && npm link`.)*
 
 ### Option B: Standalone Zero-Dependency Binary (No Node.js Required)
 
@@ -329,7 +332,12 @@ Any desktop or agent-assisted application can be built on `sshell` using the sam
 
 ### Step-by-Step: Build Your Own Sandboxed Desktop App
 
-#### 1. Import the `sshell` SDK and boot your guest app
+#### 1. Add `sshell` as a dependency and boot your guest app
+
+```sh
+npm install github:rwrife/sshell
+# or over SSH: npm install git+ssh://git@github.com/rwrife/sshell.git
+```
 
 ```ts
 import { MemoryFs } from "unkernel";
