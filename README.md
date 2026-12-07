@@ -1,3 +1,66 @@
+<p align="center">
+  <img src="assets/hero.png" alt="sshell" width="100%" />
+</p>
+
+<p align="center">
+  <strong>Ephemeral, sandboxed shell environments for safe agentic coding.</strong>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-00d2ff?style=flat-square" alt="Platforms" />
+  <img src="https://img.shields.io/badge/isolation-ephemeral%20sandbox-8a2be2?style=flat-square" alt="Isolation" />
+  <img src="https://img.shields.io/badge/workflow-diff%20%26%20commit--back-2ea44f?style=flat-square" alt="Diff and Commit-Back" />
+</p>
+
+---
+
+## What is `sshell`?
+
+`sshell` launches a lightweight, isolated Linux sandbox directly from any folder on your machine—so you can let AI coding agents write code, run tests, install dependencies, and execute shell commands at full speed without putting your host OS or local filesystem at risk.
+
+Your working directory is mounted ephemerally inside the sandbox. Nothing touches your real disk until you review the changes and explicitly commit them back.
+
+## Built for Safe Agentic Coding
+
+Running autonomous coding agents (Claude Code, Codex, Gemini CLI, or custom agent loops) usually forces a trade-off between **constant approval prompts** and **giving an LLM unrestricted access to your machine**. `sshell` removes that trade-off:
+
+- **Ephemeral Workspace Mounting** — Launch `sshell` from any project directory to mount it into a disposable micro-Linux / unikernel environment. Every write stays trapped in the ephemeral overlay.
+- **Explicit Commit-Back** — Zero silent mutations on your host. Inspect a clean diff of everything the agent changed, cherry-pick or apply approved edits back to disk, or discard the entire session in one command.
+- **Autonomous Mode Without the Blast Radius** — Let agents run freely without babysitting every command. Accidental `rm -rf`, runaway package installs, and broken build scripts stay completely contained.
+- **Host & Secret Isolation** — Keep your host dotfiles, SSH keys, cloud credentials (`~/.aws`, `~/.kube`), and browser data out of reach from untrusted code or prompt-injected tool calls.
+- **Network & Resource Guardrails** — Constrain outbound network access and system resources so rogue scripts can't exfiltrate data or starve your machine.
+- **Native Cross-Platform Workflow** — Runs from your existing terminal on macOS, Linux, and Windows with fast startup and minimal overhead.
+
+## How It Works
+
+```bash
+# 1. Navigate to any local project
+cd my-project
+
+# 2. Drop into an isolated ephemeral shell
+sshell
+
+# 3. Run your coding agent freely inside the sandbox
+#    (install packages, run tests, refactor, iterate)
+claude --dangerously-skip-permissions
+
+# 4. Exit, review changes, and explicitly commit back to host disk
+exit
+```
+
+> **Note:** Update the CLI commands above to match your current implementation flags (e.g., `diff`, `commit`, or `discard` subcommands).
+
+## Brand Assets
+
+| Asset | File | Usage |
+| :--- | :--- | :--- |
+| **Hero Banner** | `assets/hero.png` | README header & social preview |
+| **App / Repo Logo** | `assets/logo.png` | Avatar, docs icon, and badges |
+
+<p align="center">
+  <img src="assets/logo.png" alt="sshell logo" width="120" />
+</p>
+
 # sshell — Cross-Platform Ephemeral Secure Shell & Sandboxed App Platform
 
 `sshell` launches an isolated Linux kernel over WebAssembly (`unkernel`) in under a second with **no Docker, no hypervisor, no background daemon, and no network access by default**. Every filesystem mutation happens inside an in-memory Copy-on-Write (`OverlayFs`) layer — your host disk is never modified until you inspect the diff and explicitly commit changes.
