@@ -43,10 +43,25 @@ function distroPkgCmd(alpinePkgs: string, debianPkgs: string): string {
   ].join(" ");
 }
 
+const BASE_GIT_CURL_STEP: PresetSetupStep = {
+  label: "Installing git, curl, and CA certificates",
+  user: "root",
+  command: distroPkgCmd(
+    "git curl ca-certificates",
+    "git curl ca-certificates",
+  ),
+};
+
+const NODE_BOOTSTRAP_STEP: PresetSetupStep = {
+  label: "Bootstrapping Node.js runtime",
+  user: "user",
+  command: 'mkdir -p "$HOME/.local/bin" && node --version >/dev/null',
+  timeoutMs: 180_000,
+};
+
 function npmGlobalInstallCmd(pkgSpec: string): string {
-  // Ensure ~/.local/bin exists, bootstrap node/npm via unkernel's shim or
-  // system npm, install the global package, and symlink its bin entries into
-  // ~/.local/bin so they are always immediately on PATH.
+  // Install the global package and symlink its bin entries into ~/.local/bin
+  // so they are always immediately on PATH.
   return [
     'mkdir -p "$HOME/.local/bin" &&',
     "node --version >/dev/null &&",
@@ -66,14 +81,7 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
     defaultNetMode: "full",
     forwardEnv: ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "ANTHROPIC_BASE_URL"],
     setupSteps: [
-      {
-        label: "Installing git, curl, and CA certificates",
-        user: "root",
-        command: distroPkgCmd(
-          "git curl ca-certificates",
-          "git curl ca-certificates",
-        ),
-      },
+      BASE_GIT_CURL_STEP,
       {
         label: "Auto-installing Claude Code CLI",
         user: "user",
@@ -92,16 +100,10 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
     defaultNetMode: "full",
     forwardEnv: ["OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_ORG_ID"],
     setupSteps: [
+      BASE_GIT_CURL_STEP,
+      NODE_BOOTSTRAP_STEP,
       {
-        label: "Installing git, curl, and CA certificates",
-        user: "root",
-        command: distroPkgCmd(
-          "git curl ca-certificates",
-          "git curl ca-certificates",
-        ),
-      },
-      {
-        label: "Auto-installing Node.js & @openai/codex",
+        label: "Auto-installing @openai/codex",
         user: "user",
         command: npmGlobalInstallCmd("@openai/codex"),
         timeoutMs: 240_000,
@@ -118,16 +120,15 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
     defaultNetMode: "full",
     forwardEnv: ["GITHUB_TOKEN", "GH_TOKEN"],
     setupSteps: [
+      BASE_GIT_CURL_STEP,
+      NODE_BOOTSTRAP_STEP,
       {
-        label: "Installing git, curl, and GitHub CLI (gh)",
+        label: "Installing GitHub CLI (gh)",
         user: "root",
-        command: distroPkgCmd(
-          "git curl ca-certificates github-cli",
-          "git curl ca-certificates gh",
-        ),
+        command: distroPkgCmd("github-cli", "gh"),
       },
       {
-        label: "Auto-installing Node.js & @github/copilot",
+        label: "Auto-installing @github/copilot",
         user: "user",
         command: npmGlobalInstallCmd("@github/copilot"),
         timeoutMs: 240_000,
@@ -149,16 +150,10 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
       "GOOGLE_CLOUD_LOCATION",
     ],
     setupSteps: [
+      BASE_GIT_CURL_STEP,
+      NODE_BOOTSTRAP_STEP,
       {
-        label: "Installing git, curl, and CA certificates",
-        user: "root",
-        command: distroPkgCmd(
-          "git curl ca-certificates",
-          "git curl ca-certificates",
-        ),
-      },
-      {
-        label: "Auto-installing Node.js & @google/gemini-cli",
+        label: "Auto-installing @google/gemini-cli",
         user: "user",
         command: npmGlobalInstallCmd("@google/gemini-cli"),
         timeoutMs: 240_000,
@@ -180,14 +175,7 @@ export const LAUNCH_PRESETS: readonly LaunchPreset[] = [
       "OPENROUTER_API_KEY",
     ],
     setupSteps: [
-      {
-        label: "Installing git, curl, and CA certificates",
-        user: "root",
-        command: distroPkgCmd(
-          "git curl ca-certificates",
-          "git curl ca-certificates",
-        ),
-      },
+      BASE_GIT_CURL_STEP,
       {
         label: "Auto-installing OpenCode CLI",
         user: "user",
