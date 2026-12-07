@@ -23,7 +23,7 @@ the implementation works and what it guarantees.
 ## Architecture
 
 ```text
-            sshell network up (one host process)
+            vesyx network up (one host process)
  ┌───────────────────────────────────────────────────────────────┐
  │ NetworkPolicy (compiled from manifest, immutable)             │
  │                                                               │
@@ -123,7 +123,7 @@ group's lifetime. To change them, restart.
 
 ## Threat model
 
-Trusted: the host user and the sshell process. Untrusted: everything inside every
+Trusted: the host user and the vesyx process. Untrusted: everything inside every
 VM, including root.
 
 - A VM cannot reach another VM, the host, or the network except through its own
