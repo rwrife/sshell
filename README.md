@@ -27,6 +27,11 @@
 - **Granular Isolation**: Mount the current folder, a custom folder, or nothing at all (`--no-mount`), and choose between no networking (`--net=none`), host-only loopback (`--net=local`), or full internet (`--net=full`).
 - **Sandboxed Desktop Apps & MCP**: Ship native-feeling desktop apps whose backend runs inside the isolated Linux VM (with a built-in `SShell Notes` demo) and attach external AI agents over local MCP.
 
+For private multi-VM networking, see the proposed [networking design](docs/networking-design.md)
+and [setup and maintenance guide](docs/networking-guide.md). Named shared networks
+and directional access policies are planned, **not available yet**; the guide
+also covers networking and port forwarding supported today.
+
 ---
 
 ## ⚡ Getting Started
