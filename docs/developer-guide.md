@@ -1,6 +1,6 @@
-# Building applications on sshell
+# Building applications on Vesyx
 
-sshell is both a CLI and a Node.js SDK for running Linux workloads inside an
+vesyx is both a CLI and a Node.js SDK for running Linux workloads inside an
 ephemeral WebAssembly VM. You can use it for unattended jobs, local web services,
 and desktop-style applications whose document operations happen in Linux while
 the host owns the window and the decision to save files.
@@ -26,15 +26,15 @@ have TypeScript declarations. No Docker daemon or hypervisor is required.
 
 | Need | Starting point | Persistence policy |
 | --- | --- | --- |
-| Run a script in CI or on a schedule | `sshell --auto-discard -- command ...` | Discard workspace writes |
+| Run a script in CI or on a schedule | `vesyx --auto-discard -- command ...` | Discard workspace writes |
 | Generate artifacts with explicit approval | `SandboxSession.exec()` and `commitOverlay()` | Commit only approved paths |
-| Keep a VM warm for another local program | `sshell serve` or `startControlServer()` | Host control API |
+| Keep a VM warm for another local program | `vesyx serve` or `startControlServer()` | Host control API |
 | Preview an existing web server | CLI `--forward host:guest` | App-specific; workspace remains CoW |
 | Host a web UI with review/save controls | `startControlServer({ guestPort })` | Same-origin host controls |
 | Ship a notepad or file explorer | Guest app + host controls + `openNativeAppWindow()` | User reviews before host writes |
 
-The bundled **SShell Notes** (`sshell notes`) is the notepad/editor reference and
-**SShell Explorer** (`sshell explorer`) is the file-explorer reference; their
+The bundled **SShell Notes** (`vesyx notes`) is the notepad/editor reference and
+**SShell Explorer** (`vesyx explorer`) is the file-explorer reference; their
 sources live in `src/apps/notes/` and `src/apps/explorer/`. The
 [Explorer-style recipe](#explorer-style-app) below explains how to build a
 similar app from the same primitives.
@@ -46,31 +46,31 @@ In a new application directory:
 ```sh
 npm init -y
 npm install github:rwrife/sshell
-npx sshell setup --distro alpine
+npx vesyx setup --distro alpine
 ```
 
-Commit your application's lockfile. For reproducible deployments, pin sshell to
+Commit your application's lockfile. For reproducible deployments, pin vesyx to
 a reviewed Git commit or release rather than tracking the repository head.
 `setup` downloads the guest image on the **host**; `netMode: "none"` restricts
 guest networking, not host-side image downloads. Pre-cache every required distro
 before deploying to an offline machine.
 
 Only examples that import `MemoryFs` need a direct `unkernel` dependency. Match
-the version used by your installed sshell; at the time of this guide:
+the version used by your installed vesyx; at the time of this guide:
 
 ```sh
 npm install unkernel@0.3.0-261202-b033dc7
-npm ls sshell unkernel
+npm ls vesyx unkernel
 ```
 
-Recheck sshell's dependency declaration when upgrading. Do not copy native
+Recheck vesyx's dependency declaration when upgrading. Do not copy native
 macOS/Windows executables or a host `node_modules` directory into Linux and
 expect them to run. The current guest images use Linux aarch64 binaries; build
 native dependencies in the guest for its distro (Alpine/musl or Debian/glibc).
 Check `uname -m` inside the guest when selecting prebuilt tools.
 
 For development **inside this repository**, use `npm ci`, then
-`npm run compile`. The examples' `import ... from "sshell"` resolves to the
+`npm run compile`. The examples' `import ... from "vesyx"` resolves to the
 package's public `dist/index.js`; source changes require recompilation.
 
 ## Understand the boundaries
@@ -148,16 +148,16 @@ deployment/security design; it is not what the local desktop bridge provides.
 
 ```sh
 # Inspect a generated diff without ever prompting or saving.
-npx sshell --mount . --net=none --dry-run -- sh -c 'printf "generated\n" > report.txt'
+npx vesyx --mount . --net=none --dry-run -- sh -c 'printf "generated\n" > report.txt'
 
 # Run a job without a mounted host directory or a commit prompt.
-npx sshell --no-mount --net=none --auto-discard -- sh -c 'uname -a'
+npx vesyx --no-mount --net=none --auto-discard -- sh -c 'uname -a'
 
 # First populate the Python preset cache while online.
-npx sshell --preset python --net=full --auto-discard -- python3 --version
+npx vesyx --preset python --net=full --auto-discard -- python3 --version
 
 # Later run with guest networking disabled and reuse that cache.
-npx sshell --preset python --net=none --mount . --auto-discard -- python3 scripts/check.py
+npx vesyx --preset python --net=none --mount . --auto-discard -- python3 scripts/check.py
 ```
 
 The shell examples use POSIX quoting (macOS/Linux or a suitable Windows shell).
@@ -167,7 +167,7 @@ return a failure status instead. Without `--dry-run` or `--auto-discard`, an
 interactive session offers a commit prompt. Non-interactive stdin defaults to
 discard, not auto-commit. Do not use a piped `yes` as a persistence policy.
 
-sshell is not a scheduler. Let CI, cron, systemd, launchd, or Windows Task
+vesyx is not a scheduler. Let CI, cron, systemd, launchd, or Windows Task
 Scheduler invoke the CLI or your host runner. Use absolute executable/workspace
 paths, a known environment, bounded runtime, captured logs, and non-overlapping
 runs. A fresh VM per job is the simplest isolation model.
@@ -184,7 +184,7 @@ import {
   formatChangesDiff,
   OverlayFs,
   SandboxSession,
-} from "sshell";
+} from "vesyx";
 
 const workspace = process.argv[2];
 if (!workspace) throw new Error("Usage: node job.mjs <workspace> [--apply]");
@@ -201,7 +201,7 @@ const session = await SandboxSession.start({
 try {
   const result = await session.exec("/bin/sh", [
     "-c",
-    'printf "Generated inside sshell\\n" > report.txt',
+    'printf "Generated inside vesyx\\n" > report.txt',
   ], {
     cwd: "/work",
     timeout: 30_000,
@@ -265,7 +265,7 @@ draining, readiness checks, process-exit detection, and cleanup.
 For a warm VM controlled by another local program:
 
 ```sh
-npx sshell serve --mount ./workspace --net=none --port 4400
+npx vesyx serve --mount ./workspace --net=none --port 4400
 ```
 
 This supplies authenticated execution/CoW controls, **not** a guest web server.
@@ -280,7 +280,7 @@ For a directory containing a site, populate the Python preset cache as above,
 then run:
 
 ```sh
-npx sshell --preset python --net=none --mount ./site --forward 3000:8080 --auto-discard -- python3 -m http.server 8080 --bind 127.0.0.1 --directory /work
+npx vesyx --preset python --net=none --mount ./site --forward 3000:8080 --auto-discard -- python3 -m http.server 8080 --bind 127.0.0.1 --directory /work
 ```
 
 Open `http://127.0.0.1:3000`. Closing the browser tab does not stop the CLI;
@@ -314,7 +314,7 @@ For `guest/index.html`, start with:
 <html lang="en">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My sshell app</title>
+  <title>My vesyx app</title>
   <h1>Hello from isolated Linux</h1>
   <p>The host serves this bundled page over an offline vsock connection.</p>
 </html>
@@ -352,7 +352,7 @@ import {
   resolvePresets,
   startControlServer,
   startSessionWithPresets,
-} from "sshell";
+} from "vesyx";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const workspace = process.argv[2];
@@ -412,7 +412,7 @@ try {
 
   if (process.argv.includes("--desktop")) {
     window = openNativeAppWindow(server.launchUrl, {
-      title: "My sshell app",
+      title: "My vesyx app",
       width: 1100,
       height: 760,
       onWindowClosed: () => finish(),
@@ -452,7 +452,7 @@ try {
 Pre-cache Python **before** launching this offline example:
 
 ```sh
-npx sshell --preset python --distro alpine --net=full --auto-discard -- python3 --version
+npx vesyx --preset python --distro alpine --net=full --auto-discard -- python3 --version
 node web-app.mjs ./workspace
 node web-app.mjs ./workspace --desktop
 ```
@@ -496,9 +496,9 @@ builds separate from users' document folders.
 Try the existing app without writing a launcher:
 
 ```sh
-npx sshell notes --workdir ./workspace
-npx sshell notes --workdir ./workspace --browser
-npx sshell notes --workdir ./workspace --no-open --port 4321
+npx vesyx notes --workdir ./workspace
+npx vesyx notes --workdir ./workspace --browser
+npx vesyx notes --workdir ./workspace --no-open --port 4321
 ```
 
 Or embed it with `startNotesApp({ workdir, distro: "alpine", netMode: "none",
@@ -525,7 +525,7 @@ but replace the guest server and frontend.
 ### Explorer-style app
 
 Reuse the web launcher above with a guest backend that implements a deliberately
-small file API. These are **suggested app routes**, not built-in sshell endpoints:
+small file API. These are **suggested app routes**, not built-in vesyx endpoints:
 
 | Guest app route | Behavior |
 | --- | --- |
@@ -688,8 +688,8 @@ on POSIX). A client can then connect:
 ```json
 {
   "mcpServers": {
-    "sshell": {
-      "command": "sshell",
+    "vesyx": {
+      "command": "vesyx",
       "args": ["mcp", "--attach"]
     }
   }
@@ -723,12 +723,12 @@ For example, save `install.mjs` beside `web-app.mjs`:
 ```js
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installDesktopApp } from "sshell";
+import { installDesktopApp } from "vesyx";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const installed = await installDesktopApp({
   id: "my-sshell-app",
-  name: "My sshell app",
+  name: "My vesyx app",
   bundleId: "com.example.mysshellapp",
   description: "An isolated local workspace app",
   version: "0.1.0",
@@ -766,7 +766,7 @@ user documents. If replacing Node with a standalone binary, study the repo's
 [`scripts/bundle.mjs`](../scripts/bundle.mjs),
 [`sea-config.json`](../sea-config.json), and
 [`release workflow`](../.github/workflows/release.yml).
-Those build sshell's CLI, not an arbitrary custom app automatically; adapt the
+Those build vesyx's CLI, not an arbitrary custom app automatically; adapt the
 entry point, asset loading, and packaging for your own launcher.
 
 ## Test and troubleshoot
@@ -810,7 +810,7 @@ Before shipping your application, verify:
 | MCP attaches to wrong application | Single discovery file was replaced; use explicit connection details |
 | Shortcut works only from a terminal | Use absolute executable/asset/workspace paths and provision GUI prerequisites |
 
-For changes to sshell itself, run `npm run typecheck`, `npm run compile`, and
+For changes to vesyx itself, run `npm run typecheck`, `npm run compile`, and
 the relevant tests (`npm test -- test/app-and-control.test.ts` for app/control
 integration). Commit regenerated `dist/` files when changing TypeScript source;
 the repository's CI checks that they match.

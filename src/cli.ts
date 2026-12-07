@@ -137,34 +137,34 @@ export interface CliOptions {
   showHelp: boolean;
   showVersion: boolean;
   command?: string[];
-  /** Arguments after "sshell network" (handled by runNetworkCli). */
+  /** Arguments after "vesyx network" (handled by runNetworkCli). */
   networkArgs?: string[];
 }
 
 export const HELP_TEXT = `Usage:
-  sshell [options] [-- <command...>]
-  sshell setup [options]                   Optional: pre-cache Linux image for offline use
-  sshell presets                           List all premade launch presets (--preset)
-  sshell cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
-  sshell serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
-  sshell mcp [options]                     Run sshell MCP server (auto-attaches or standalone)
-  sshell vm start [--name <name>] [options] Start a detached VM (generated name if omitted)
-  sshell vm list                          List managed instances and states
-  sshell vm status|attach|stop|rm <name>    Inspect, reconnect, stop or remove an instance
-  sshell vm exec <name> -- <command...>    Execute a command inside a running instance
-  sshell vm diff|commit|logs <name>        Review/save mounted changes or replay console output
-  sshell network <validate|check|up> [file] Run multiple VMs on managed private networks
-                                           (see "sshell network --help")
+  vesyx [options] [-- <command...>]
+  vesyx setup [options]                   Optional: pre-cache Linux image for offline use
+  vesyx presets                           List all premade launch presets (--preset)
+  vesyx cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
+  vesyx serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
+  vesyx mcp [options]                     Run Vesyx MCP server (auto-attaches or standalone)
+  vesyx vm start [--name <name>] [options] Start a detached VM (generated name if omitted)
+  vesyx vm list                          List managed instances and states
+  vesyx vm status|attach|stop|rm <name>    Inspect, reconnect, stop or remove an instance
+  vesyx vm exec <name> -- <command...>    Execute a command inside a running instance
+  vesyx vm diff|commit|logs <name>        Review/save mounted changes or replay console output
+  vesyx network <validate|check|up> [file] Run multiple VMs on managed private networks
+                                           (see "vesyx network --help")
 
-Demo App (separate installer built on top of sshell):
-  sshell app notes [options]               Run the sandboxed Note Taker demo app
-  sshell app notes install [options]       Install the SShell Notes desktop app icon/launcher
-  sshell app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
-  sshell notes [install|uninstall]         Shorthand for "sshell app notes ..."
-  sshell app explorer [options]            Run the sandboxed file explorer demo
-  sshell app explorer install [options]    Install desktop icon/launcher
-  sshell app explorer uninstall [options]  Remove desktop icon/launcher only
-  sshell explorer [install|uninstall]      Shorthand for "sshell app explorer ..."
+Demo App (separate installer built on top of Vesyx):
+  vesyx app notes [options]               Run the sandboxed Note Taker demo app
+  vesyx app notes install [options]       Install the SShell Notes desktop app icon/launcher
+  vesyx app notes uninstall [options]     Remove the SShell Notes desktop app icon/launcher
+  vesyx notes [install|uninstall]         Shorthand for "vesyx app notes ..."
+  vesyx app explorer [options]            Run the sandboxed file explorer demo
+  vesyx app explorer install [options]    Install desktop icon/launcher
+  vesyx app explorer uninstall [options]  Remove desktop icon/launcher only
+  vesyx explorer [install|uninstall]      Shorthand for "vesyx app explorer ..."
 
 Missing Linux images are downloaded automatically on first launch.
 
@@ -196,7 +196,7 @@ Options:
   --system               Install/uninstall macOS .app in /Applications (default ~/Applications)
   --skip-distro          Skip pre-caching Linux distro image during setup/install
   --no-desktop-shortcut  Skip Desktop shortcut on Windows during app install
-  --attach               Attach "mcp" to a live running sshell app / serve VM
+  --attach               Attach "mcp" to a live running vesyx app / serve VM
   --standalone           Force "mcp" to boot its own dedicated VM
   --print-config         Print ready-to-paste MCP client JSON configuration
   --url <url>            Explicit live server MCP URL for "mcp --attach"
@@ -551,7 +551,7 @@ export function parseCliArgs(
       if (arg === "app") {
         const appName = argv[++i];
         if (!appName || appName.startsWith("-")) {
-          throw new Error('Missing app name. Try: "sshell app notes"');
+          throw new Error('Missing app name. Try: "vesyx app notes"');
         }
         opts.mode = "app";
         opts.appName = appName;
@@ -738,9 +738,9 @@ async function runServeMode(
     });
 
     process.stdout.write(
-      `sshell control server running (${opts.distro}, net=${opts.netMode}, ${session.cpus} CPU, ${session.memoryMiB} MiB RAM)\n` +
+      `vesyx control server running (${opts.distro}, net=${opts.netMode}, ${session.cpus} CPU, ${session.memoryMiB} MiB RAM)\n` +
         `  API URL:  ${server.url}/__sshell/status\n` +
-        `  MCP URL:  ${server.mcpUrl} (or run "sshell mcp --attach")\n` +
+        `  MCP URL:  ${server.mcpUrl} (or run "vesyx mcp --attach")\n` +
         `  Token:    ${server.token}\n` +
         `  Mount:    ${workdir ?? "(none — full filesystem isolation)"}\n` +
         `  Press Ctrl+C to stop.\n`,
@@ -763,7 +763,7 @@ export const FULL_NETWORK_WARNING =
   "sshell: warning: networking is wide open (--net=full): this VM can reach the internet,\n" +
   "        your LAN and services on this machine's loopback (via 10.0.2.2).\n" +
   "        Use --net=local or --no-net to restrict it, --net to silence this warning,\n" +
-  '        or "sshell network" for multi-VM private networks (docs/networking-guide.md).\n';
+  '        or "vesyx network" for multi-VM private networks (docs/networking-guide.md).\n';
 
 /** Warn on stderr when a VM boots with the implicit wide-open network default. */
 export function warnIfImplicitFullNetwork(
@@ -772,7 +772,7 @@ export function warnIfImplicitFullNetwork(
   write: (text: string) => void = (t) => process.stderr.write(t),
 ): boolean {
   if (opts.explicitNet || opts.netMode !== "full") return false;
-  if (env.SSHELL_NO_NET_WARNING && env.SSHELL_NO_NET_WARNING !== "0") return false;
+  if ((env.VESYX_NO_NET_WARNING ?? env.SSHELL_NO_NET_WARNING) && (env.VESYX_NO_NET_WARNING ?? env.SSHELL_NO_NET_WARNING) !== "0") return false;
   write(FULL_NETWORK_WARNING);
   return true;
 }
@@ -794,8 +794,8 @@ async function runMcpMode(
     const config = {
       mcpServers: {
         sshell: opts.standalone
-          ? { command: "sshell", args: standaloneArgs }
-          : { command: "sshell", args: ["mcp", "--attach"] },
+          ? { command: "vesyx", args: standaloneArgs }
+          : { command: "vesyx", args: ["mcp", "--attach"] },
       },
       ...(active
         ? {
@@ -814,8 +814,8 @@ async function runMcpMode(
   if (opts.attach || opts.mcpUrl) {
     process.stderr.write(
       opts.mcpUrl
-        ? `sshell mcp: bridging stdio to ${opts.mcpUrl}\n`
-        : "sshell mcp: attaching stdio bridge to live sshell session (~/.sshell/session.json)\n",
+        ? `vesyx mcp: bridging stdio to ${opts.mcpUrl}\n`
+        : "vesyx mcp: attaching stdio bridge to live vesyx session (~/.sshell/session.json)\n",
     );
     await runMcpBridge({ mcpUrl: opts.mcpUrl, token: opts.mcpToken });
     return 0;
@@ -827,7 +827,7 @@ async function runMcpMode(
     const active = await readActiveSession();
     if (active) {
       process.stderr.write(
-        `sshell mcp: attached to live ${active.app} session at ${active.mcpUrl} (${active.workdir})\n`,
+        `vesyx mcp: attached to live ${active.app} session at ${active.mcpUrl} (${active.workdir})\n`,
       );
       await runMcpBridge({ mcpUrl: active.mcpUrl, token: active.token });
       return 0;
@@ -868,7 +868,7 @@ export async function runCli(
     opts = parseCliArgs(argv);
   } catch (err) {
     process.stderr.write(
-      `sshell: ${err instanceof Error ? err.message : String(err)}\nRun "sshell --help" for usage.\n`,
+      `sshell: ${err instanceof Error ? err.message : String(err)}\nRun "vesyx --help" for usage.\n`,
     );
     return 2;
   }
@@ -879,7 +879,7 @@ export async function runCli(
   }
 
   if (opts.showVersion) {
-    process.stdout.write(`sshell ${pkg.version}\n`);
+    process.stdout.write(`vesyx ${pkg.version}\n`);
     return 0;
   }
 
@@ -921,10 +921,10 @@ export async function runCli(
     return 0;
   }
 
-  // Core sshell platform setup (pre-caches offline Linux VM without installing demo apps)
+  // Core vesyx platform setup (pre-caches offline Linux VM without installing demo apps)
   if (opts.mode === "setup") {
     try {
-      process.stdout.write("Setting up sshell secure shell runtime...\n");
+      process.stdout.write("Setting up vesyx secure shell runtime...\n");
       const res = await runPlatformSetup({
         distro: opts.distro,
         skipDistro: opts.skipDistro,
@@ -936,8 +936,8 @@ export async function runCli(
         );
       }
       process.stdout.write(
-        "\nReady! Run `sshell` to launch an ephemeral Linux shell.\n" +
-          "To try the demo desktop app built on sshell, run: `sshell app notes install`\n",
+        "\nReady! Run `vesyx` to launch an ephemeral Linux shell.\n" +
+          "To try the demo desktop app built on Vesyx, run: `vesyx app notes install`\n",
       );
       return 0;
     } catch (err) {
