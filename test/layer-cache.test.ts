@@ -164,6 +164,8 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
         readyHint: "Child ready.",
       };
 
+      const t0 = Date.now();
+      const mark = (label: string) => console.error(`[timing] ${label}: ${Date.now() - t0}ms`);
       try {
         const logs: string[] = [];
 
@@ -178,6 +180,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
         expect(first).toBeDefined();
         expect(first!.cachedCount).toBe(0);
         expect(first!.builtCount).toBe(2);
+        mark("cold build 2 layers");
 
         // 2. Warm cache hit: reuses both layers without booting a builder VM
         const second = await resolveOrBuildPresetLayer({
@@ -191,6 +194,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
         expect(second!.cachedCount).toBe(2);
         expect(second!.builtCount).toBe(0);
         expect(second!.layerPath).toBe(first!.layerPath);
+        mark("warm hit");
 
         // 3. Concurrent sessions share the exact same cached layer read-only (CowDisk)
         const overlay1 = new OverlayFs(hostWorkdir);
@@ -214,6 +218,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
           }),
         ]);
 
+        mark("2 concurrent sessions started");
         try {
           const [b1, u1, b2, u2] = await Promise.all([
             s1.exec("/usr/local/bin/cached-base-tool"),
@@ -247,6 +252,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
           expect(await overlay2.collectChanges()).toEqual([]);
         } finally {
           await Promise.all([s1.stop(), s2.stop()]);
+          mark("concurrent sessions checked+stopped");
         }
 
         // 4. Incremental chaining: basePreset + childPreset reuses 2 cached layers and builds only 1
@@ -260,6 +266,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
         expect(chained).toBeDefined();
         expect(chained!.cachedCount).toBe(2);
         expect(chained!.builtCount).toBe(1);
+        mark("chained build 1 layer");
 
         // Verify a fresh session booted from the chained layer has BOTH base & child tools
         // AND none of s1's ephemeral mutations
@@ -279,6 +286,7 @@ describe("live VM layer caching, concurrent CoW reuse, and distro-scoped clearin
           expect(check.stdout.trim()).toBe("base-v1\nchild-v1");
         } finally {
           await s3.stop();
+          mark("s3 session");
         }
 
         // 5. Distro-scoped listing & clearing (seed a Debian dummy layer alongside Alpine)
