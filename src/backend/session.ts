@@ -260,6 +260,20 @@ export class SandboxSession {
       }
       try {
         distroPath = await fetchDistro(options.distro, fetchOpts);
+      } catch (err) {
+        // On Windows, concurrent processes downloading the same distro image on
+        // a cold cache can race on renameSync() when another process already
+        // moved and opened the target image (EPERM / EBUSY / EACCES).
+        const code = (err as NodeJS.ErrnoException | undefined)?.code;
+        const cached =
+          code === "EPERM" || code === "EBUSY" || code === "EACCES"
+            ? findCachedDistroImage(options.distro)
+            : undefined;
+        if (cached) {
+          distroPath = cached;
+        } else {
+          throw err;
+        }
       } finally {
         progress.finish();
       }
