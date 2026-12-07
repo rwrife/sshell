@@ -122,6 +122,11 @@ export interface SandboxSessionOptions {
   netMode?: NetworkMode;
   /** Legacy boolean alias: true -> "full", false -> "none". */
   enableNet?: boolean;
+  /**
+   * Custom guest network device (e.g. a managed private-network `NetStack`).
+   * When set it replaces the device derived from `netMode`.
+   */
+  netDevice?: NetDevice | NetBackend;
   /** Number of virtual CPU cores (1..16, default 1). Values > 1 boot the SMP kernel via worker_threads. */
   cpus?: number;
   /** Fixed guest RAM in MiB (64..4096, default 2048). */
@@ -417,7 +422,7 @@ export class SandboxSession {
     }
 
     const netMode = resolveNetworkMode(options);
-    const netDevice = createNetDevice(netMode);
+    const netDevice = options.netDevice ?? createNetDevice(netMode);
     const kernelSource = resolveKernelSource();
     const ownedDisks: BlockDevice[] = [];
 

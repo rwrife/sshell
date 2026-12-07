@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "networks": {},
+  "services": {
+    "agent": {
+      "egress": "internet",
+      "hostServices": [11434],
+      "access": {
+        "ingress": [],
+        "egress": [
+          { "to": { "dns": "api.github.com" }, "tcp": [443] },
+          { "to": { "dns": "registry.npmjs.org" }, "tcp": [443] },
+          { "to": { "host": true }, "tcp": [11434] }
+        ]
+      }
+    }
+  }
+}

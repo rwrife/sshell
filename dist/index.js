@@ -3,6 +3,7 @@
  */
 export { forwardPort, parseForwardSpec, } from "./backend/forward.js";
 export { createNetDevice, DEFAULT_VM_CPUS, DEFAULT_VM_MEMORY_MIB, MAX_VM_CPUS, MAX_VM_MEMORY_MIB, MIN_VM_MEMORY_MIB, parseCpuCount, parseMemoryMiB, resolveNetworkMode, SandboxSession, } from "./backend/session.js";
+export { cidrContains, createManagedBackend, HOST_GATEWAY_IP, isPublicIPv4, NetworkConfigError, NetworkGroup, NetworkPolicy, parseNetworkConfig, SERVICE_SUBNET, } from "./network/index.js";
 export { startSessionWithPresets, UnkernelBackend, } from "./backend/unkernel.js";
 export { atomicWriteFile, commitChanges, commitOverlay, ConflictError, SecurityError, validateSymlinkTarget, validateTargetPath, } from "./fs/commit.js";
 export { computeUnifiedDiff, formatChangesDiff, formatSummary, isBinaryBuffer, } from "./fs/diff.js";

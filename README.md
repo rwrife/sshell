@@ -24,13 +24,12 @@
 
 - **Instant & Daemonless**: Boots a real Linux 7.x kernel over WebAssembly (`unkernel`) in `< 1s` on macOS, Windows, and Linux — no Docker, VMs, or root privileges.
 - **Copy-on-Write by Default**: Mounts your working directory through an in-memory `OverlayFs`. Run untrusted scripts, AI agents, or risky commands freely; inspect unified diffs and commit atomically only when ready.
-- **Granular Isolation**: Mount the current folder, a custom folder, or nothing at all (`--no-mount`), and choose between no networking (`--net=none`), host-only loopback (`--net=local`), or full internet (`--net=full`).
+- **Granular Isolation**: Mount the current folder, a custom folder, or nothing at all (`--no-mount`), and choose between full networking (`--net=full`, the default), host-only loopback (`--net=local`), or no networking (`--net=none`).
+- **Private Multi-VM Networks**: Run several VMs from one manifest (`sshell network up`) on named private networks with directional connection rules, per-VM ingress/egress endpoint allowlists, and explicit host publishing.
 - **Sandboxed Desktop Apps & MCP**: Ship native-feeling desktop apps whose backend runs inside the isolated Linux VM (with a built-in `SShell Notes` demo) and attach external AI agents over local MCP.
 
-For private multi-VM networking, see the proposed [networking design](docs/networking-design.md)
-and [setup and maintenance guide](docs/networking-guide.md). Named shared networks
-and directional access policies are planned, **not available yet**; the guide
-also covers networking and port forwarding supported today.
+For multi-VM networking, see the [networking setup and maintenance guide](docs/networking-guide.md)
+and the [networking design](docs/networking-design.md).
 
 ---
 
@@ -56,7 +55,9 @@ sshell setup
 sshell
 ```
 
-You are now inside an isolated Linux shell with your current folder mounted at `/work` in memory (offline by default).
+You are now inside an isolated Linux shell with your current folder mounted at `/work` in memory.
+
+> **Networking is wide open by default.** The VM can reach the internet, your LAN, and services on your machine's loopback (via `10.0.2.2`), and sshell prints a warning on launch to remind you. Use `--net=local` or `--no-net` to restrict it, pass `--net` to acknowledge full networking and hide the warning, or set `SSHELL_NO_NET_WARNING=1`.
 
 ### 4. Make a test edit and exit
 
@@ -316,7 +317,7 @@ await installDesktopApp({
 
 ### Security Boundary
 
-Because the guest VM defaults to `--net=none`, code inside the guest **cannot** reach `127.0.0.1:<hostPort>` or invoke `/__sshell/commit`. Only the user's host window (via its `HttpOnly; SameSite=Strict` cookie) or an explicitly authorized local client/MCP agent (via the per-session 256-bit Bearer token) can commit CoW changes to the host disk. All commits are pre-validated against `../` path traversal, symlink escapes, and external host-file conflicts before writing atomically.
+Because SDK sessions default to `netMode: "none"`, code inside the guest **cannot** reach `127.0.0.1:<hostPort>` or invoke `/__sshell/commit`. Only the user's host window (via its `HttpOnly; SameSite=Strict` cookie) or an explicitly authorized local client/MCP agent (via the per-session 256-bit Bearer token) can commit CoW changes to the host disk. All commits are pre-validated against `../` path traversal, symlink escapes, and external host-file conflicts before writing atomically.
 
 > See [`src/apps/notes/`](src/apps/notes/) for the complete reference implementation.
 
@@ -339,8 +340,14 @@ sshell --no-mount
 # Allow host-machine loopback only (10.0.2.2 / host.sshell.local), blocking all internet & external DNS
 sshell --net=local
 
-# Allow full outbound internet access
-sshell --net=full
+# No network interface at all (fully offline)
+sshell --no-net
+
+# Full networking (the default) without the launch warning
+sshell --net
+
+# Run several VMs on private networks from a manifest (see docs/networking-guide.md)
+sshell network up examples/networks/web-db.network.json
 
 # Run a single command and review the diff on exit
 sshell -- sh -c "echo 'hello from Linux' > demo.txt"
@@ -375,9 +382,12 @@ npm install -g github:rwrife/sshell#v0.1.0
 
 | Mode | Flag | Behavior |
 | --- | --- | --- |
-| **Offline** *(default)* | *(none)* / `--net=none` / `--no-net` | No `eth0` interface at all |
+| **Full** *(default)* | *(none)* / `--net=full` / `--net` | Wide-open outbound access via host sockets (internet, LAN, host loopback via `10.0.2.2`). Without an explicit `--net`, a warning is printed on launch |
 | **Host loopback only** | `--net=local` / `--net local` | Reaches host `127.0.0.1` via `10.0.2.2` (`host.sshell.local` / `host.docker.internal`); all external IPs & external DNS blocked |
-| **Full internet** | `--net=full` / `--net full` / `--net` | Full outbound internet access via host sockets |
+| **Offline** | `--net=none` / `--no-net` | No `eth0` interface at all |
+| **Managed private networks** | `sshell network up <manifest>` | Multiple VMs on named networks with per-VM allowlists ([guide](docs/networking-guide.md)) |
+
+> `sshell app notes` and SDK sessions (`SandboxSession.start`) stay offline (`none`) unless networking is requested explicitly.
 
 #### Other Flags
 

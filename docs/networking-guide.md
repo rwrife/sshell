@@ -1,269 +1,313 @@
 # VM networking setup and maintenance
 
-**Availability:** today sshell supports single-VM `none`, `local`, `full`, and
-loopback port forwarding. Named networks, group manifests, group commands, and
-policy diagnostics below are **proposed**, not implemented. Their contract and
-delivery gates are in the [networking design](networking-design.md).
+sshell has two layers of networking:
 
-## Available today
+1. **Single-VM modes** (`sshell`, `serve`, `mcp`): one VM with `full` (default),
+   `local`, or `none` networking, plus loopback port forwarding.
+2. **Managed private networks** (`sshell network`): several VMs started from one
+   JSON manifest. They share named private networks, follow directional connection
+   rules and per-VM ingress/egress allowlists, and are published to the host only
+   when you ask.
 
-### Pick the narrowest capability
+How it works internally is covered in the [networking design](networking-design.md).
 
-| Need | Current command |
-| --- | --- |
-| Offline shell | `sshell --net=none` |
-| Offline shell without a host folder | `sshell --net=none --no-mount` |
-| Guest access to host loopback services | `sshell --net=local` |
-| Unrestricted host-socket networking | `sshell --net=full` |
-| Host access to a selected guest TCP port, without guest egress | `sshell --net=none --forward 8080:3000` |
+## 1. Single-VM networking
 
-`local` is not a shared-VM network. `full` is not restricted to public internet
-addresses. Filesystem mounts and environment forwarding are separate permissions.
-Presets can enable `full`; explicitly pass `--net=none` when that is not wanted.
-If a preset layer is not cached, preparing it can still require an online builder
-VM even when the eventual runtime is offline.
+### The default is wide open
 
-### Serve an offline web app on the host
-
-Run this in a directory containing files safe to serve:
-
-```sh
-sshell --net=none --forward 8080:3000 -- sh -c 'cd /work && busybox httpd -f -p 127.0.0.1:3000'
-```
-
-Open `http://127.0.0.1:8080` on the host. The server runs inside the Alpine guest;
-the host listener reaches its loopback through vsock. Exit with Ctrl+C to stop
-the foreground command and its forwarding resources. Do not serve sensitive
-directories. Use `--forward 0:3000` for an OS-assigned host port and read the
-reported port instead of assuming 8080.
-
-In the SDK, use `SandboxSession.forward(hostPort, guestPort)` and close the
-forward or stop the session when finished. No guest Ethernet is needed.
-
-### Reach a host development service from a guest
-
-Bind a host service to `127.0.0.1`, then use `--net=local` and connect from the
-guest to `host.sshell.local:<port>` (or `10.0.2.2:<port>`).
-This grants access to host loopback generally, not just that one port. Do not use
-it for untrusted code when host loopback contains sensitive services.
-
-**There is no supported private multi-VM recipe today.** Publishing a database
-on host loopback and using `local` from a frontend exposes that database to host
-processes and other loopback-capable guests. It does not satisfy private backend
-isolation. Wait for managed groups rather than treating that workaround as a
-security boundary.
-
-## Proposed: prepare a managed group
-
-Everything from here onward describes the future workflow. Do not copy these
-commands into current production automation.
-
-1. Select the application image or read-only mount that supplies each command.
-   Build preset layers explicitly before offline deployment if needed.
-2. Create a version-1 JSON manifest using the shapes in the design. Start with
-   one named network, no egress, no host services, and no publications.
-3. Add a directional `connections` allowlist if members have different trust
-   levels. An omitted list allows all member-to-member TCP; `[]` allows none.
-4. Publish only the frontend port. Configure the web app with the backend's
-   scoped DNS name, not a host port or a hard-coded virtual IP.
-5. Validate offline, review effective permissions, then start the foreground
-   group from a terminal or a user-owned service supervisor.
-
-```sh
-# Proposed commands, unavailable in current releases:
-sshell group validate --file ./sshell.network.json
-sshell group up --file ./sshell.network.json
-```
-
-The minimal example in the design allows two peers to communicate freely.
-The frontend/backend example grants only `web -> db:5432` and publishes
-`127.0.0.1:8080 -> web:3000`. Services must be listening on guest loopback for
-the initial vsock-based transport. Bind/listen behavior for other guest
-addresses must be documented and tested before it is advertised.
-
-For the tiered example, configure the application to use:
+Out of the box, `sshell` boots with `--net=full`. The guest can open TCP
+connections to anything the host can reach: the internet, your LAN, cloud
+metadata endpoints, and services on the host's loopback via `10.0.2.2` /
+`host.sshell.local`. Because that is a lot of access, sshell prints a warning on
+stderr whenever full networking is used without an explicit `--net` flag:
 
 ```text
-DB_HOST=db.backend.sshell.internal
-DB_PORT=5432
+sshell: warning: networking is wide open (--net=full): this VM can reach the internet,
+        your LAN and services on this machine's loopback (via 10.0.2.2).
+        ...
 ```
 
-Supply credentials through the application's explicit secret mechanism, not
-network names, committed manifests, or diagnostic command lines. Networking
-does not provision the database, make ephemeral guest data persistent, or
-manage application migrations/backups.
+To silence it, do one of these:
 
-### Add only the connectivity required
+| Want | Command |
+| --- | --- |
+| Keep full networking, acknowledge it | `sshell --net` (or `--net=full`) |
+| Keep full networking everywhere, no warning | `export SSHELL_NO_NET_WARNING=1` |
+| Only host loopback services | `sshell --net=local` |
+| No network at all | `sshell --no-net` (or `--net=none`) |
 
-- **Internet:** set `egress: "internet"` on the specific service. This permits
-  public-address TCP plus external DNS, not host/LAN/private-address access.
-  Leave database services at the default `none`. For a restricted VM, always
-  pair this capability with an explicit `access.egress` endpoint allowlist.
-- **Host dependency:** add `hostServices: [{ "port": 9000 }]` only on the service
-  needing host loopback port 9000. It connects to `host.sshell.local:9000`.
-  This is a separate grant from internet access.
-- **Host browser:** add `publish: [{ "hostPort": 8080, "guestPort": 3000 }]`
-  only on the frontend. A publication does not grant outbound host access.
-- **Another trust domain:** create a second named network and attach only the
-  required services. A multi-network VM does not route between networks.
-  Do not attach both web and db to an unrestricted second network; that would
-  defeat the intended allowlist and v1 validation must reject it.
+`sshell app notes` and SDK sessions (`SandboxSession.start`) are not affected.
+They stay offline unless you pass a network mode explicitly.
 
-V1 publication binds only IPv4 host loopback. `0.0.0.0`, LAN exposure, UDP
-services, IPv6, and communication across separate group processes are not v1
-features. A local host user can still access any published loopback port; use
-application authentication when required.
+### Pick the narrowest mode
 
-### Restrict an individual VM in both directions
+| Need | Command |
+| --- | --- |
+| Offline shell | `sshell --no-net` |
+| Offline shell without a host folder | `sshell --no-net --no-mount` |
+| Guest access to host loopback services only | `sshell --net=local` |
+| Unrestricted networking | `sshell --net` |
+| Host access to one guest TCP port, with no guest egress | `sshell --no-net --forward 8080:3000` |
 
-The tiered manifest in the design explicitly permits `web` ingress only from
-host publications on guest port 3000 and web egress only to `db:5432`. The
-database accepts only `web:5432` and has `access.egress: []`, so it cannot
-initiate any new connection. Replies to accepted connections still work.
+`--forward` always goes over vsock, so it works even with `--no-net`. Use
+`--forward 0:3000` to get an OS-assigned host port; the chosen port is printed.
 
-Per-VM restrictions apply even on an otherwise unrestricted shared network.
-Both the sender's egress and receiver's ingress must match. Omitting an array
-inherits the network's grants; setting it to `[]` denies all new connections
-in that direction. Adding an access rule never creates missing membership,
-internet permission, host-service permission, or a publication.
+## 2. Managed private networks
 
-For example, to let a worker initiate only HTTPS connections to one external
-API and accept no inbound connections, use this proposed service fragment:
+Use a manifest when you need more than one VM, or finer control than
+`full`/`local`/`none`.
+
+### Quick start
+
+Save this as `sshell.network.json`. It is the same file as
+[`examples/networks/shared.network.json`](../examples/networks/shared.network.json):
 
 ```json
 {
-  "networks": [],
-  "command": ["./worker"],
-  "egress": "internet",
-  "access": {
-    "ingress": [],
-    "egress": [
-      { "to": { "dns": "api.example.com" }, "tcp": [443] }
-    ]
+  "version": 1,
+  "networks": { "lab": {} },
+  "services": {
+    "alpha": { "networks": ["lab"] },
+    "beta": { "networks": ["lab"] }
   }
 }
 ```
 
-Replace the example domain with the intended endpoint. Only its approved public
-resolved addresses on TCP 443 are eligible; other endpoints, ports, and
-arbitrary external DNS queries are denied. Exact public IPv4 CIDRs can be
-selected with `{ "cidr": "<public IPv4 CIDR>" }` instead of `dns`; broad CIDRs
-grant correspondingly broader access. DNS rules follow changing addresses only
-through bounded, validated resolution, never an unrestricted DNS fallback.
-
-**A domain on a shared IP is not an exclusive application endpoint.** These
-rules cannot prevent contacting another tenant on the same permitted IP, or
-enforce URL paths, TLS names, HTTP methods, or user identity. For that level of
-restriction, put a trusted application gateway in a separate VM, give the worker
-only a service/port grant to the gateway with `egress: "none"`, and configure the
-gateway to authenticate the exact upstream hostname/certificate and allowed
-requests. Do not rely solely on proxy environment variables inside an untrusted
-VM. This gateway is a separately configured application, not a built-in v1
-sshell feature.
-
-## Proposed: verify the topology
-
-Use the group ID printed by `up` in another terminal:
-
 ```sh
-# Proposed commands:
-sshell group inspect --group <id> --json
-sshell group check --group <id> --from web --to db --tcp 5432
-sshell group check --group <id> --from db --to web --tcp 3000
-sshell group check --group <id> --from worker --to-dns api.example.com --tcp 443
+sshell network validate            # parse + print the compiled topology
+sshell network up --shell alpha    # boot both VMs, open a shell in alpha
+# inside alpha, any TCP port on beta is reachable by name:
+nc -w 2 beta 9000
 ```
 
-Expect the first policy check to allow and the reverse check to deny. Run the
-worker check only for a manifest defining the optional worker example.
-These commands explain policy, not application health. Separately test:
+A network without `connections` is open: every member can reach every other
+member on any TCP port. Services that share no network cannot see each other at
+all. Their names don't resolve and their addresses are refused.
 
-| Check | Expected in the tiered example |
+### Web app reachable from the host, database reachable only from the web app
+
+This is [`examples/networks/web-db.network.json`](../examples/networks/web-db.network.json):
+
+```json
+{
+  "version": 1,
+  "networks": {
+    "backend": {
+      "connections": [{ "from": "web", "to": "db", "tcp": [5432] }]
+    }
+  },
+  "services": {
+    "web": {
+      "networks": ["backend"],
+      "egress": "internet",
+      "command": "…start the web server on 8080…",
+      "publish": [{ "hostPort": 8080, "guestPort": 8080 }],
+      "access": { "ingress": [{ "from": { "host": true }, "tcp": [8080] }] }
+    },
+    "db": {
+      "networks": ["backend"],
+      "egress": "none",
+      "command": "exec nc -lk -p 5432 -e /bin/echo hello-from-db",
+      "access": {
+        "ingress": [{ "from": { "service": "web" }, "tcp": [5432] }],
+        "egress": []
+      }
+    }
+  }
+}
+```
+
+```sh
+sshell network up examples/networks/web-db.network.json
+curl http://127.0.0.1:8080/        # -> web says: hello-from-db
+```
+
+The result:
+
+- The host reaches `web` on `127.0.0.1:8080`, and only on loopback.
+- `web` reaches `db:5432`. `db` cannot open connections to `web`, because the
+  network only allows `web -> db`.
+- `db` has no internet, no host access, no external DNS (`egress: "none"`), and
+  an empty egress allowlist.
+- `db` is never published, so the host has no listener for it.
+- `web` may reach public internet addresses but not your LAN, host loopback or
+  cloud metadata (`egress: "internet"`).
+
+### Highly restrictive per-VM endpoint allowlists
+
+[`examples/networks/allowlist.network.json`](../examples/networks/allowlist.network.json)
+locks an agent VM down to two HTTPS APIs and one host service:
+
+```json
+{
+  "version": 1,
+  "services": {
+    "agent": {
+      "egress": "internet",
+      "hostServices": [11434],
+      "access": {
+        "ingress": [],
+        "egress": [
+          { "to": { "dns": "api.github.com" }, "tcp": [443] },
+          { "to": { "dns": "registry.npmjs.org" }, "tcp": [443] },
+          { "to": { "host": true }, "tcp": [11434] }
+        ]
+      }
+    }
+  }
+}
+```
+
+Every other DNS name returns NXDOMAIN, and every other address/port is refused.
+
+### Manifest reference
+
+Top level: `{ "version": 1, "networks": {…}, "services": {…} }`. Unknown fields
+are rejected, so typos fail loudly.
+
+**`networks.<name>`**
+
+| Field | Meaning |
 | --- | --- |
-| Host `curl http://127.0.0.1:8080` | Web application responds once ready. |
-| Application's database health/query from web | Succeeds using the scoped db name. |
-| Connection from web to another db port | Denied, even by literal virtual IP. |
-| New connection from db to web | Denied; database replies still work. |
-| Connection from an unrelated VM | Denied, with no membership/name leak. |
-| Host database port | No publication exists; inspect identifies any unrelated host listener separately. |
-| Internet/host-loopback probes from db | Denied; use a controlled test target and bounded timeout. |
-| Restricted worker -> approved API:443 | Allowed only after validated resolution; application TLS validation is still required. |
-| Restricted worker -> any other endpoint/port or arbitrary DNS name | Denied, even when internet capability is enabled. |
+| `connections` | Optional list of `{ "from": svc, "to": svc, "tcp": [ports] }`. Omitted: all members ↔ all members, any port. Present: only the listed directions/ports. `[]` blocks all peer traffic on that network. |
 
-Application tests must distinguish a policy denial from "connection refused"
-because the target has not started yet. Keep backend health checks inside the
-authorized frontend or trusted SDK test harness; do not publish private ports
-just to monitor them. Host administrators are trusted and can use management
-APIs; lack of a database listener does not exclude administrative access.
+**`services.<name>`**
 
-## Proposed: operate and maintain
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `distro` | `"alpine"` | `"alpine"` or `"debian"` |
+| `networks` | `[]` | Networks this VM joins |
+| `command` | none | Shell command (string, or argv array) started after boot. Output is prefixed `[name]` |
+| `env` | `{}` | Environment for `command` and `--shell` |
+| `mount` | none | Host directory mounted copy-on-write at `/work` (changes are discarded). Relative to the manifest |
+| `cpus`, `memory` | runtime default | VM resources (`memory`: `512`, `"512m"`, `"1g"`, max 4 GiB) |
+| `egress` | `"full"` | Ceiling for non-peer traffic: `"full"` (anything), `"internet"` (public IPv4 only: no RFC 1918, loopback, link-local/metadata, CGNAT, multicast), `"none"` |
+| `hostServices` | `[]` | Host loopback TCP ports allowed via `host.sshell.internal` / `10.0.2.2` when `egress` is not `"full"` |
+| `publish` | `[]` | `{ "hostPort", "guestPort" }`: listen on host `127.0.0.1:hostPort`. `hostPort: 0` picks a free port |
+| `access.ingress` | absent | When present, a complete allowlist of `{ "from": {"service": x} \| {"host": true}, "tcp": [...] }`. `[]` denies all inbound |
+| `access.egress` | absent | When present, a complete allowlist of `{ "to": {"service": x} \| {"host": true} \| {"cidr": "a.b.c.d/n"} \| {"dns": "exact.name"}, "tcp": [...] }`. `[]` denies all outbound |
 
-### Routine operation
+Names are lowercase letters, digits and `-`. `host`, `gateway`, `dns` and
+`sshell` are reserved.
 
-Keep the manifest in version control without secrets; review membership,
-network allowlists, each VM's ingress/egress endpoint allowlists, internet
-capability, host-service grants, and publications like code permissions.
-Retain an approved manifest revision alongside deployment records. Use a
-user-owned supervisor only if a long-running group is needed; the default is
-still a foreground process, not an installed daemon.
+### How a connection is decided
 
-Use `group inspect` to check endpoint generations, effective permissions,
-assigned host ports, configured resource limits, connection counts, and
-rate-limited denial reasons. Avoid payload logging. Treat internal addresses as
-ephemeral; applications should re-resolve DNS and use bounded reconnect retries
-after a group restart.
+A **peer** connection `src → dst:port` is allowed only if all of these hold:
 
-### Change policy or update sshell
+1. `src` and `dst` share at least one network whose `connections` allow it
+   (or have no `connections`). If several shared networks exist, any one of them
+   may grant the connection.
+2. `src.access.egress`, if present, has a `{service: dst}` rule with `port`.
+3. `dst.access.ingress`, if present, has a `{service: src}` rule with `port`.
 
-V1 has no live policy reload. Validate a revised manifest offline, stop the old
-group, then start the approved revision. This closes existing connections so a
-removed permission does not survive in an established stream. Expect downtime;
-do not promise rolling network changes.
+A **host** connection (to `10.0.2.2` / `host.sshell.internal`) needs `egress: "full"`
+or the port in `hostServices`, plus a `{host: true}` egress rule if
+`access.egress` is present.
 
-Before upgrading sshell or unkernel, run the design's acceptance matrix and the
-application's frontend/backend smoke test in staging on the target operating
-systems. Review address classification and resolver behavior when dependencies
-change. Roll back both the executable version and manifest together when
-compatibility changes; never recover by enabling unrestricted networking.
+An **external** connection must pass the `egress` ceiling and, if
+`access.egress` is present, match a `cidr` rule or a `dns` rule. A `dns` rule
+only matches addresses the VM itself resolved for that exact name in the last
+5 minutes.
 
-### Stop and recover
+A **publication** works only when `access.ingress` is absent or contains a
+`{host: true}` rule for the guest port. Manifests that publish a port the
+ingress list does not allow are rejected at validation.
+
+Identity is assigned by sshell when each VM is booted. A VM cannot spoof another
+service's identity, because every VM has its own policy-enforcing network
+backend.
+
+### Name resolution
+
+Inside a VM, peers on a shared network resolve as `name`, `name.<network>`,
+`name.sshell.internal` and `name.<network>.sshell.internal`. Service addresses
+are stable per manifest order (`10.89.0.10`, `.11`, …). Non-shared or unknown
+service names return NXDOMAIN. `host.sshell.internal` resolves to `10.0.2.2` only
+when the VM may reach the host. External names are resolved by the host
+resolver, subject to the rules above.
+
+### Limits
+
+- TCP only between services. UDP (other than DNS) is relayed only for services with
+  `egress: "full"` and no `access.egress`.
+- IPv4 only.
+- Up to 200 services and 1024 rules per list.
+- All VMs run inside one `sshell network up` process. Stopping it stops them all.
+
+## 3. Operating and maintaining a network
+
+### Validate before every change
 
 ```sh
-# Proposed command; Ctrl+C in the owning terminal also stops the group:
-sshell group down --group <id>
+sshell network validate path/to/manifest.json
 ```
 
-Stop must close public listeners, active connections, management endpoints, and
-VMs. No host routes or firewall rules should need manual removal. If a VM exits
-unexpectedly, v1 stops the whole group with a failure status instead of leaving
-a partially functioning topology.
+This command boots nothing. It rejects unknown fields, dangling names, rules
+that reference non-members, duplicate host ports, and publications blocked by
+ingress lists. It then prints each service's address, networks, peers, egress
+ceiling and allowlists. Run it in CI next to your manifest.
 
-After an abrupt process termination, confirm the owner process is gone and
-published ports are closed before restarting. Inspect any stale private runtime
-metadata and remove only the verified stopped group's record/socket through a
-documented cleanup procedure once implemented. Never delete all session files
-or kill processes by name. Do not reuse stale endpoint addresses or credentials.
-Back up application data independently; restarting a network does not recover
-ephemeral files or database contents.
+### Explain a decision
+
+```sh
+sshell network check web-db.network.json --from web --to db --port 5432
+# ALLOW: web -> db tcp/5432 via network backend
+sshell network check web-db.network.json --from db --to web --port 8080
+# DENY: no connection rule db -> web tcp/8080 on network(s) backend
+sshell network check web-db.network.json --from host --to db --port 5432
+sshell network check allowlist.network.json --from agent --to-dns api.github.com --port 443
+sshell network check allowlist.network.json --from agent --to-host --port 11434
+sshell network check web-db.network.json --from web --to-ip 192.168.1.10 --port 80
+```
+
+Exit codes: `0` allow, `1` deny, `2` usage or manifest error. That makes `check`
+usable as a regression test for your policy.
+
+### Watch live traffic decisions
+
+`sshell network up` always logs denials on stderr:
+
+```text
+[net] DENY connect db -> web:8080: no connection rule db -> web tcp/8080 on network(s) backend
+[net] DENY lookup db -> example.com: external DNS blocked: db.egress is "none"
+```
+
+Add `--verbose` to log allowed connections and lookups too. That helps when you
+are building an allowlist from scratch: start with `"egress": []`, run the
+workload, and add one rule per denial you actually need.
+
+### Change a running network
+
+Edit the manifest, `validate` it, then stop (`Ctrl+C`) and run `up` again. VMs
+are ephemeral, so state outside `mount` is discarded on restart. Policies are
+compiled once at start-up; there is no live reload.
 
 ### Troubleshooting
 
-| Symptom | Action |
+| Symptom | Check |
 | --- | --- |
-| Unknown `group` command | The installed release does not implement this proposal. Use only the current single-VM features above. |
-| Manifest rejected | Fix the reported field, service, network, protocol, or conflicting grant; do not disable validation. |
-| Backend name not found | Confirm group and common network; use the scoped name when the short name is ambiguous. Internal names never use external DNS. |
-| Policy denied | Use inspect/check to locate missing membership, directional port grant, egress, or host-service permission. |
-| Network allows a connection but VM still denies it | Check both source `access.egress` and destination `access.ingress`; either allowlist can deny independently of network rules. |
-| Endpoint allowlist works for another domain on the same IP | IP-level policy cannot distinguish shared hosting; use an authenticated application gateway for strict hostname/URL isolation. |
-| Policy allows but connection refused | Check the target application's readiness and guest-loopback listener/port. A policy check is not an active probe. |
-| Host cannot reach frontend | Check the actual published port, bind failure, owning process, and application listener. |
-| Port already in use | Choose another port or `hostPort: 0`; identify the existing owner without terminating unrelated processes. Startup must roll back. |
-| A private service is reachable unexpectedly | Stop the group, inspect all shared networks/publications/control servers and explicit proxies, remove the extra grant, then revalidate. |
-| Internet works but LAN does not | Expected with `egress: "internet"`; private-address access is not implicitly allowed. |
-| Downloads fail in offline runtime | Prepare dependencies separately; do not grant runtime egress merely to hide a missing cached image. |
-| High denials or connection limit reached | Inspect bounded counters and application retry behavior; investigate before increasing finite limits. |
+| `nc: bad address 'db'` | The services share no network, or the name is misspelled. Run `validate` and look at `peers:` |
+| `Connection refused` to a peer | Run `check --from A --to B --port N`. If it says ALLOW, the target is not listening yet (or listens only on another port) |
+| Host can't reach a published port | `validate` shows `publish:`. The host port may be in use (`up` fails with EADDRINUSE). Use `hostPort: 0` to pick a free one |
+| External API blocked with `egress: "internet"` | The name may resolve to a private or CGNAT address; use `--verbose` to see the address that was refused |
+| `dns` rule matches but connect is refused | The app connected to an address it did not resolve itself (hard-coded IP or a different name). Add a `cidr` rule, or resolve the exact name |
+| Warning on every `sshell` launch | Pass `--net`, `--net=local` or `--no-net`, or set `SSHELL_NO_NET_WARNING=1` |
 
-For an isolation incident, stop the owning group, retain sanitized effective
-configuration, executable/dependency versions, reason codes, and reproduction
-steps. Do not log credentials or packet payloads. Treat a policy bypass as a
-release blocker, not as an application connectivity workaround.
+## 4. SDK
+
+```ts
+import { NetworkGroup, parseNetworkConfig } from "sshell";
+
+const config = parseNetworkConfig(await fs.readFile("sshell.network.json", "utf8"));
+const group = await NetworkGroup.start(config, {
+  log: console.error,
+  onFlow: (f) => !f.allowed && console.warn("denied", f),
+});
+const web = group.get("web");
+console.log(web.forwards[0].hostPort);
+await web.session.exec("/bin/sh", ["-c", "nc -w 2 db 5432"]);
+await group.stop();
+```
+
+`NetworkPolicy` (offline decisions) and `createManagedBackend` (one policy-enforcing
+`NetBackend` per VM) are exported for custom orchestration.
