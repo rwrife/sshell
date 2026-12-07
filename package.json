@@ -1,8 +1,16 @@
 {
   "name": "sshell",
   "version": "0.1.0",
-  "description": "Cross-Platform Ephemeral Secure Shell — zero-dependency isolated Linux shell over WebAssembly with Copy-on-Write filesystem, explicit commit workflow, and sandboxed desktop apps",
+  "description": "Cross-Platform Ephemeral Secure Shell — zero-dependency isolated Linux shell over WebAssembly with Copy-on-Write filesystem, explicit commit workflow, and sandboxed desktop app SDK",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "bin": {
     "sshell": "./dist/cli.js"
   },
@@ -21,7 +29,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "setup": "npm run build && node dist/cli.js setup",
-    "uninstall:desktop": "node dist/cli.js uninstall",
+    "setup:notes": "npm run build && node dist/cli.js app notes install",
+    "uninstall:notes": "node dist/cli.js app notes uninstall",
     "notes": "npm run build && node dist/cli.js notes",
     "bundle": "node scripts/bundle.mjs",
     "sea:blob": "npm run bundle && node --experimental-sea-config sea-config.json",
