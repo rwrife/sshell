@@ -1,6 +1,5 @@
-<p align="center">
-  <img src="assets/hero.jpg" alt="Vesyx — Instant Linux. Isolated execution." width="100%" />
-</p>
+<h1 align="center">Vesyx</h1>
+<p align="center"><strong>Instant Linux. Isolated execution.</strong></p>
 
 <h3 align="center">A disposable Linux sandbox for your folder. Nothing touches your disk until you say so.</h3>
 
