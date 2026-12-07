@@ -57,7 +57,8 @@ export type OverlayEventType =
   | "rename"
   | "reset"
   | "discard"
-  | "commit";
+  | "commit"
+  | "switch-workdir";
 
 export interface OverlayChangeEvent {
   type: OverlayEventType;
@@ -121,9 +122,9 @@ function stripIno(attr: FsAttr): FsAttr {
  * reset/per-path discard, memory quota protection, and host conflict detection.
  */
 export class OverlayFs implements Fs {
-  readonly hostDir: string;
+  hostDir: string;
   readonly maxUpperBytes: number;
-  private readonly lower: Fs;
+  private lower: Fs;
   private upper: MemoryFs;
   private readonly tombstones: Set<string>;
   private readonly opaqueDirs: Set<string>;
@@ -502,6 +503,21 @@ export class OverlayFs implements Fs {
     this.opaqueDirs.clear();
     this.baselineHashes.clear();
     this.emit("reset", "/");
+  }
+
+  /**
+   * Hot-swap the underlying read-only host directory backing this OverlayFs
+   * and clear all in-memory overlay state. Used by desktop apps when the user
+   * switches workspaces without rebooting the Linux VM.
+   */
+  switchHostDir(newHostDir: string, customLower?: Fs): void {
+    this.hostDir = path.resolve(newHostDir);
+    this.lower = customLower ?? nodeFs(this.hostDir);
+    this.upper = new MemoryFs();
+    this.tombstones.clear();
+    this.opaqueDirs.clear();
+    this.baselineHashes.clear();
+    this.emit("switch-workdir", "/");
   }
 
   /**

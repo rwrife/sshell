@@ -137,7 +137,10 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
 
   .sidebar-foot {
     padding: 8px 10px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-muted);
-    font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .sidebar-foot-path {
+    font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1;
   }
 
   /* Editor Area */
@@ -274,6 +277,7 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
       <span id="changesPill" class="pill clean" title="Review ephemeral changes & commit to host disk">
         <span class="dot"></span><span id="changesCountText">0 uncommitted</span>
       </span>
+      <button id="btnQuickSave" class="primary hidden" title="Commit all changes to host disk (Ctrl/⌘+Shift+S)">Save to Disk</button>
     </div>
     <div class="top-actions">
       <button id="btnInstallApp" class="primary hidden" title="Install as standalone desktop PWA">Install App</button>
@@ -296,7 +300,10 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
       </div>
       <div id="noteList" class="note-list"></div>
       <div id="searchHits" class="search-hits hidden"></div>
-      <div id="workdirFoot" class="sidebar-foot" title="Host directory mounted read-only under CoW">/work</div>
+      <div class="sidebar-foot">
+        <span id="workdirFoot" class="sidebar-foot-path" title="Host directory mounted read-only under CoW">/work</span>
+        <button id="btnOpenFolder" class="icon-btn" title="Open another host folder">Open Folder…</button>
+      </div>
     </aside>
 
     <main class="editor-pane">
@@ -587,6 +594,7 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
     pill.classList.toggle("dirty", count > 0);
     pill.classList.toggle("clean", count === 0);
     $("changesCountText").textContent = count === 0 ? "0 uncommitted" : count + " uncommitted";
+    $("btnQuickSave").classList.toggle("hidden", count === 0);
 
     const activeChange = state.changes.find((c) => c.path === state.activePath);
     $("btnRevertNote").classList.toggle("hidden", !activeChange);
@@ -867,7 +875,10 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
   });
 
   window.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      quickCommitAll();
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       clearTimeout(state.saveTimer);
       saveActiveNote();
@@ -877,6 +888,86 @@ export const NOTES_APP_HTML = `<!DOCTYPE html>
       createNote();
     }
   });
+
+  async function quickCommitAll() {
+    if (state.saveTimer) {
+      clearTimeout(state.saveTimer);
+      await saveActiveNote();
+    }
+    if (state.changes.length === 0) {
+      showToast("All notes are already saved to host disk");
+      return;
+    }
+    const res = await api("/__sshell/commit", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    if (res.status === 409) {
+      const data = await res.json();
+      const forceOk = await showModal({
+        title: "Host File Conflict",
+        message: "External host file changes detected:\\n" + data.message + "\\n\\nForce overwrite host disk?",
+        confirmText: "Force Commit",
+        danger: true,
+      });
+      if (forceOk) {
+        const retry = await api("/__sshell/commit", {
+          method: "POST",
+          body: JSON.stringify({ force: true }),
+        });
+        if (retry.ok) await refreshAfterHostSync("Saved all notes to host disk");
+      }
+      return;
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast("Save blocked: " + (err.message || err.error || res.status));
+      return;
+    }
+    const data = await res.json();
+    await refreshAfterHostSync("Saved " + data.result.applied + " change(s) to host disk");
+  }
+
+  $("btnQuickSave").onclick = () => quickCommitAll();
+
+  $("btnOpenFolder").onclick = async () => {
+    if (state.saveTimer) {
+      clearTimeout(state.saveTimer);
+      await saveActiveNote();
+    }
+    let force = false;
+    if (state.changes.length > 0) {
+      const ok = await showModal({
+        title: "Uncommitted Changes",
+        message: "You have " + state.changes.length + " uncommitted change(s). Switching folders will discard them unless you save to disk first.\\n\\nDiscard and switch folder?",
+        confirmText: "Discard & Switch",
+        danger: true,
+      });
+      if (!ok) return;
+      force = true;
+    }
+    const res = await api("/__sshell/pick-folder", {
+      method: "POST",
+      body: JSON.stringify({ force }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.message || data.error || "Could not open folder picker");
+      return;
+    }
+    if (data.cancelled) return;
+    state.workdir = data.workdir;
+    state.activePath = null;
+    $("workdirFoot").textContent = state.workdir;
+    $("workdirFoot").title = "Host workdir (CoW protected): " + state.workdir;
+    $("editorContainer").classList.add("hidden");
+    $("emptyState").classList.remove("hidden");
+    await Promise.all([loadNotes(), loadChanges()]);
+    if (state.notes.length > 0) {
+      await openNote(state.notes[0].path);
+    }
+    showToast("Opened folder: " + state.workdir);
+  };
 
   $("searchInput").addEventListener("input", () => {
     clearTimeout(state.searchTimer);

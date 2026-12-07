@@ -1,3 +1,6 @@
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { MemoryFs } from "unkernel";
 import { SandboxSession } from "../../backend/session.js";
 import type { DistroName } from "../../backend/types.js";
@@ -21,6 +24,33 @@ import { NOTES_APP_HTML } from "./ui.js";
 
 export const NOTES_GUEST_PORT = 8080;
 export const DEFAULT_NOTES_HOST_PORT = 4321;
+
+const STARTER_WELCOME_MD = `# Welcome to SShell Notes
+
+This desktop app runs **inside an isolated, offline Linux WebAssembly VM** (\`unkernel\`) with a Copy-on-Write filesystem protecting your files.
+
+## Quick Tips
+- **New Note**: Click **+ New Note** or press \`Cmd/Ctrl + N\` — creates a \`.md\` file in the active folder.
+- **Live Preview**: Switch between **Edit**, **Split**, and **Preview** in the top bar.
+- **Review & Save to Disk**: Edits stay safely in VM memory until you click **Save to Disk** (\`Cmd/Ctrl + Shift + S\`) or inspect unified diffs via the **uncommitted** pill.
+- **Open Folder…**: Switch to any folder of \`.md\` notes on your computer from the bottom-left sidebar.
+- **Built-in Linux Shell**: Click **Shell** in the top bar to run real Linux commands (\`uname -a\`, \`ls -la\`, \`grep\`) inside the sandbox.
+`;
+
+/**
+ * Default notes workspace used when launched as a standalone desktop app
+ * (`--desktop`) without an explicit `--workdir`. Auto-creates the folder and
+ * seeds `Welcome.md` if empty.
+ */
+export async function ensureDefaultNotesDir(): Promise<string> {
+  const dir = path.join(os.homedir(), "Documents", "SShell Notes");
+  await fsp.mkdir(dir, { recursive: true });
+  const entries = await fsp.readdir(dir);
+  if (entries.length === 0) {
+    await fsp.writeFile(path.join(dir, "Welcome.md"), STARTER_WELCOME_MD, "utf8");
+  }
+  return dir;
+}
 
 export interface NotesAppOptions {
   workdir: string;
