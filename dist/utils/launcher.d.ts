@@ -4,6 +4,8 @@ export interface LaunchOptions {
     height?: number;
     /** Prefer opening in the default OS browser (e.g. for Safari "Add to Dock" PWA install) */
     preferBrowser?: boolean;
+    /** PNG icon for the running macOS app's Dock tile. Defaults to the SShell icon. */
+    iconPng?: Uint8Array;
     /** Called when a managed native window (such as macOS WKWebView) is closed by the user */
     onWindowClosed?: () => void;
 }
@@ -16,8 +18,8 @@ export interface LaunchResult {
 }
 /**
  * Open a localhost URL as a standalone native desktop window:
- * - macOS: Chrome/Edge/Brave `--app=` chromeless window, or native AppKit + WKWebView
- *   window (zero dependencies, works out of the box even with Safari-only Macs!).
+ * - macOS: native AppKit + WKWebView with a Dock icon; a chromeless browser
+ *   window is the fallback when the system script runner is unavailable.
  * - Windows: Microsoft Edge (`msedge.exe --app=`, preinstalled on Windows 10/11)
  *   or Chrome/Brave chromeless desktop window.
  * - Linux: Chrome/Chromium/Edge/Brave `--app=` chromeless window, or `xdg-open`.
