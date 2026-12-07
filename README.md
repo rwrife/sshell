@@ -10,12 +10,12 @@
 </p>
 
 <p align="center">
-  <a href="#-quickstart-terminal-app">Terminal Quickstart</a> ·
+  <a href="#-getting-started">Getting Started</a> ·
   <a href="#-premade-launch-presets---preset">Launch Presets</a> ·
   <a href="#-demo-app-sshell-notes">Notes App Demo</a> ·
   <a href="#-connect-ai-agents-local-mcp">Local MCP</a> ·
   <a href="#-building-apps-on-sshell">Build Your Own App</a> ·
-  <a href="#-technical-reference--development">Development</a>
+  <a href="#-technical-reference--development">Advanced Options &amp; Reference</a>
 </p>
 
 ---
@@ -29,69 +29,49 @@
 
 ---
 
-## ⚡ Quickstart: Terminal App
+## ⚡ Getting Started
 
-### 1. Install `sshell` (macOS, Windows, Linux)
+Requires **Node.js 24+** (`node -v`). Copy and paste each step below on macOS, Windows, or Linux:
 
-Requires **Node.js 24+** (`node -v`). Install directly from GitHub with npm (ships prebuilt `dist/` so no compile step is required during install):
+### 1. Install `sshell`
 
 ```sh
-# Public repo / HTTPS git credentials
 npm install -g github:rwrife/sshell
-
-# Or over SSH (recommended for private repos)
-npm install -g git+ssh://git@github.com/rwrife/sshell.git
-
-# Or pin to a specific release tag
-npm install -g github:rwrife/sshell#v0.1.0
 ```
 
-> **No Node.js?** Prebuilt standalone binaries (`sshell-macos-arm64`, `sshell-linux-x64`, `sshell-win-x64.exe`) are also published on **GitHub Releases**.
-
-### 2. Pre-Cache the Offline Linux VM (Once)
+### 2. Download the offline Linux image (one-time)
 
 ```sh
-sshell setup                  # caches Alpine Linux (~4 MB) for instant offline boots
-sshell setup --distro debian  # optional: also cache Debian 13 (~78 MB)
+sshell setup
 ```
 
-> `sshell setup` only sets up the core terminal runtime — it does not install any demo apps.
-
-### 3. Run the Secure Shell
+### 3. Start a secure shell
 
 ```sh
-# Default: mounts current folder at /work (CoW) with no networking
 sshell
-
-# Mount a different folder
-sshell --mount ~/projects/my-app
-
-# Full filesystem isolation (mounts nothing from the host)
-sshell --no-mount
-
-# Allow host-machine loopback only (10.0.2.2 / host.sshell.local), blocking all internet & external DNS
-sshell --net=local
-
-# Allow full outbound internet access
-sshell --net=full
-
-# Run a single command and review the diff on exit
-sshell -- sh -c "echo 'hello from Linux' > demo.txt"
-
-# Launch with a premade AI / runtime preset (auto-installs tools inside the VM)
-sshell --preset claude
 ```
 
-When you exit a mounted session with edits, `sshell` shows a summary and prompts before touching your disk:
+You are now inside an isolated Linux shell with your current folder mounted at `/work` in memory (offline by default).
+
+### 4. Make a test edit and exit
+
+Inside the `sshell` prompt:
+
+```sh
+echo "hello from Linux" > demo.txt
+exit
+```
+
+On exit, `sshell` lists every change and asks before writing anything to your disk:
 
 ```text
 Session changes:
   + demo.txt (added)
-  ~ README.md (modified)
-  - old-script.sh (deleted)
 
-Apply changes to /path/to/your/project? [y]es / [d]iff / [N]o:
+Apply changes to /path/to/your/folder? [y]es / [d]iff / [N]o:
 ```
+
+Type `d` to inspect the diff, `y` to write changes to disk, or press **Enter** (`N`) to discard everything cleanly.
 
 ---
 
@@ -320,6 +300,40 @@ Because the guest VM defaults to `--net=none`, code inside the guest **cannot** 
 ---
 
 ## 🔧 Technical Reference & Development
+
+### Advanced Shell Examples
+
+```sh
+# Pre-cache Debian 13 (~78 MB) in addition to the default Alpine image (~4 MB)
+sshell setup --distro debian
+
+# Mount a different folder at /work (CoW)
+sshell --mount ~/projects/my-app
+
+# Full filesystem isolation (mounts nothing from the host)
+sshell --no-mount
+
+# Allow host-machine loopback only (10.0.2.2 / host.sshell.local), blocking all internet & external DNS
+sshell --net=local
+
+# Allow full outbound internet access
+sshell --net=full
+
+# Run a single command and review the diff on exit
+sshell -- sh -c "echo 'hello from Linux' > demo.txt"
+```
+
+### Alternative Install Options
+
+```sh
+# Install over SSH (recommended for private repos)
+npm install -g git+ssh://git@github.com/rwrife/sshell.git
+
+# Pin to a specific release tag
+npm install -g github:rwrife/sshell#v0.1.0
+```
+
+> **No Node.js?** Prebuilt standalone binaries (`sshell-macos-arm64`, `sshell-linux-x64`, `sshell-win-x64.exe`) are also published on **GitHub Releases**.
 
 ### CLI Modes & Flags
 
