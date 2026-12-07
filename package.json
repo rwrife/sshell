@@ -19,6 +19,7 @@
     "dist/**/*.d.ts",
     "dist/**/*.js.map",
     "README.md",
+    "BACKGROUND_VMS.md",
     "BUILD_PLAN.md"
   ],
   "engines": {
