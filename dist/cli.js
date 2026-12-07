@@ -669,7 +669,7 @@ export async function runCli(argv, deps = {}) {
         return 0;
     }
     if (opts.showVersion) {
-        process.stdout.write(`sshell ${pkg.version}\n`);
+        process.stdout.write(`vesyx ${pkg.version}\n`);
         return 0;
     }
     if (opts.mode === "vm" && opts.vmAction !== "start") {
