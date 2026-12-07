@@ -9,6 +9,13 @@ export {
 } from "./backend/forward.js";
 export {
   createNetDevice,
+  DEFAULT_VM_CPUS,
+  DEFAULT_VM_MEMORY_MIB,
+  MAX_VM_CPUS,
+  MAX_VM_MEMORY_MIB,
+  MIN_VM_MEMORY_MIB,
+  parseCpuCount,
+  parseMemoryMiB,
   resolveNetworkMode,
   SandboxSession,
   type ExtraMount,

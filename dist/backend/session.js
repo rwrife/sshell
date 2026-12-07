@@ -1,12 +1,67 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import sea from "node:sea";
 import { fileURLToPath } from "node:url";
-import { bundledKernelUrl, createKernel, defaultCacheDir, directBackend, fetchDistro, NetStack, policyBackend, RELEASE_REPO, } from "unkernel";
+import { bundledKernelUrl, createKernel, defaultCacheDir, directBackend, fetchDistro, MAX_CPUS, NetStack, policyBackend, RELEASE_REPO, } from "unkernel";
 import unkernelPkg from "unkernel/package.json" with { type: "json" };
 import { GUEST_WORK_DIR } from "../utils/paths.js";
 import { forwardPort } from "./forward.js";
+export const DEFAULT_VM_CPUS = 1;
+export const MAX_VM_CPUS = MAX_CPUS;
+export const DEFAULT_VM_MEMORY_MIB = 2048;
+export const MIN_VM_MEMORY_MIB = 64;
+export const MAX_VM_MEMORY_MIB = 4096;
+/**
+ * Parse and validate a guest virtual CPU count (`1`..`MAX_VM_CPUS`).
+ */
+export function parseCpuCount(raw) {
+    const str = typeof raw === "number" ? String(raw) : raw.trim();
+    if (!/^\d+$/.test(str)) {
+        throw new Error(`Invalid CPU count ${JSON.stringify(raw)}. Expected an integer from 1 to ${MAX_VM_CPUS}.`);
+    }
+    const n = Number(str);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_VM_CPUS) {
+        throw new Error(`Invalid CPU count ${n}. Expected an integer from 1 to ${MAX_VM_CPUS}.`);
+    }
+    return n;
+}
+/**
+ * Parse and validate a guest RAM specification into MiB (`MIN_VM_MEMORY_MIB`..`MAX_VM_MEMORY_MIB`).
+ * Accepts bare MiB numbers (e.g. `512`, `2048`) or unit-suffixed strings (`512m`, `2g`, `1.5gb`, `2048MiB`).
+ */
+export function parseMemoryMiB(raw) {
+    let mib;
+    if (typeof raw === "number") {
+        mib = raw;
+    }
+    else {
+        const trimmed = raw.trim().toLowerCase();
+        const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(m|mb|mib|g|gb|gib)?$/);
+        if (!match) {
+            throw new Error(`Invalid memory size ${JSON.stringify(raw)}. Examples: 512, 512m, 2g, 3072m.`);
+        }
+        const value = Number(match[1]);
+        const unit = match[2];
+        if (!Number.isFinite(value) || value <= 0) {
+            throw new Error(`Invalid memory size ${JSON.stringify(raw)}. Expected a positive number.`);
+        }
+        if (unit === "g" || unit === "gb" || unit === "gib") {
+            mib = Math.round(value * 1024);
+        }
+        else {
+            mib = Math.round(value);
+        }
+    }
+    if (!Number.isFinite(mib) || !Number.isInteger(mib)) {
+        throw new Error(`Invalid memory size ${JSON.stringify(raw)}. Expected MiB integer or unit-suffixed size (e.g. 512m, 2g).`);
+    }
+    if (mib < MIN_VM_MEMORY_MIB || mib > MAX_VM_MEMORY_MIB) {
+        throw new Error(`Invalid memory size ${mib} MiB. Expected between ${MIN_VM_MEMORY_MIB} MiB and ${MAX_VM_MEMORY_MIB} MiB (4 GiB max for 32-bit Wasm kernel).`);
+    }
+    return mib;
+}
 export function resolveNetworkMode(options) {
     if (options.netMode)
         return options.netMode;
@@ -148,18 +203,32 @@ export class SandboxSession {
     distro;
     netMode;
     enableNet;
+    cpus;
+    memoryMiB;
     mounts = [];
     forwards = [];
     stopped = false;
-    constructor(vm, overlay, mountPoint, distro, netMode) {
+    constructor(vm, overlay, mountPoint, distro, netMode, cpus, memoryMiB) {
         this.vm = vm;
         this.fs = overlay;
         this.mountPoint = mountPoint;
         this.distro = distro;
         this.netMode = netMode;
         this.enableNet = netMode !== "none";
+        this.cpus = cpus;
+        this.memoryMiB = memoryMiB;
     }
     static async start(options) {
+        const requestedCpus = options.cpus !== undefined
+            ? parseCpuCount(options.cpus)
+            : DEFAULT_VM_CPUS;
+        const requestedMemoryMiB = options.memoryMiB !== undefined
+            ? parseMemoryMiB(options.memoryMiB)
+            : DEFAULT_VM_MEMORY_MIB;
+        const hostThreads = os.availableParallelism();
+        if (requestedCpus > hostThreads) {
+            process.stderr.write(`sshell: warning: ${requestedCpus} CPUs requested on ${hostThreads} host CPU thread${hostThreads === 1 ? "" : "s"}; extra virtual CPUs may slow down inter-CPU waits.\n`);
+        }
         const progress = createDistroProgressHandler();
         const fetchOpts = {
             onProgress: progress.onProgress,
@@ -202,13 +271,18 @@ export class SandboxSession {
         const vm = await createKernel({
             ...(kernelSource ? { kernel: kernelSource } : {}),
             distro: distroPath,
+            ...(options.cpus !== undefined ? { cpus: requestedCpus } : {}),
+            ...(options.memoryMiB !== undefined
+                ? { memoryMiB: requestedMemoryMiB }
+                : {}),
             ...(netDevice ? { net: netDevice } : {}),
             ...(options.commands ? { commands: options.commands } : {}),
         });
+        const actualCpus = vm.stats().cpus ?? requestedCpus;
         const mountPoint = options.fs
             ? (options.mountPoint ?? GUEST_WORK_DIR)
             : undefined;
-        const session = new SandboxSession(vm, options.fs, mountPoint, options.distro, netMode);
+        const session = new SandboxSession(vm, options.fs, mountPoint, options.distro, netMode, actualCpus, requestedMemoryMiB);
         try {
             if (options.fs && mountPoint) {
                 const workMount = await vm.mount(mountPoint, options.fs);

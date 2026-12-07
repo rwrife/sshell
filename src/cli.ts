@@ -11,7 +11,11 @@ import {
   runNotesAppCli,
 } from "./apps/notes/index.js";
 import { parseForwardSpec, type ForwardSpec } from "./backend/forward.js";
-import { SandboxSession } from "./backend/session.js";
+import {
+  parseCpuCount,
+  parseMemoryMiB,
+  SandboxSession,
+} from "./backend/session.js";
 import type {
   DistroName,
   NetworkMode,
@@ -51,6 +55,10 @@ export interface CliOptions {
   appAction: AppAction;
   distro: DistroName;
   explicitDistro: boolean;
+  /** Number of virtual CPU cores (1..16, default 1) */
+  cpus?: number;
+  /** Fixed guest RAM in MiB (64..4096, default 2048) */
+  memoryMiB?: number;
   /** Network isolation mode: "none" (default) | "local" (host loopback only) | "full" (internet) */
   netMode: NetworkMode;
   explicitNet: boolean;
@@ -103,6 +111,8 @@ Options:
   --list-presets         Print all available premade launch presets and exit
   --env <KEY[=VAL]>      Pass an env var into the guest (omit =VAL to forward from host; repeatable)
   --distro <name>        Guest Linux distro: alpine (default) | debian
+  --cpus <n>             Virtual CPU cores: 1..16 (default: 1; alias: --cores)
+  --memory <size>        Guest RAM: 64m..4g, e.g. 512m, 2g, 3072 (default: 2048 MiB; aliases: --mem, --ram)
   --mount <path>         Host directory to mount at /work (default: current directory)
   --workdir <path>       Alias for --mount <path>
   --no-mount             Do not mount any host directory (full filesystem isolation)
@@ -341,6 +351,42 @@ export function parseCliArgs(
     }
 
     if (
+      arg === "--cpus" ||
+      arg.startsWith("--cpus=") ||
+      arg === "--cores" ||
+      arg.startsWith("--cores=")
+    ) {
+      const flag = arg.startsWith("--cores") ? "--cores" : "--cpus";
+      const val = arg === flag ? argv[++i] : arg.slice(flag.length + 1);
+      if (!val) {
+        throw new Error(`Missing integer argument for ${flag}.`);
+      }
+      opts.cpus = parseCpuCount(val);
+      continue;
+    }
+
+    if (
+      arg === "--memory" ||
+      arg.startsWith("--memory=") ||
+      arg === "--mem" ||
+      arg.startsWith("--mem=") ||
+      arg === "--ram" ||
+      arg.startsWith("--ram=")
+    ) {
+      const flag = arg.startsWith("--memory")
+        ? "--memory"
+        : arg.startsWith("--mem")
+          ? "--mem"
+          : "--ram";
+      const val = arg === flag ? argv[++i] : arg.slice(flag.length + 1);
+      if (!val) {
+        throw new Error(`Missing size argument for ${flag} (e.g. 512m, 2g).`);
+      }
+      opts.memoryMiB = parseMemoryMiB(val);
+      continue;
+    }
+
+    if (
       arg === "--workdir" ||
       arg.startsWith("--workdir=") ||
       arg === "--mount" ||
@@ -506,6 +552,8 @@ async function runServeMode(
   const session = await SandboxSession.start({
     distro: opts.distro,
     netMode: opts.netMode,
+    cpus: opts.cpus,
+    memoryMiB: opts.memoryMiB,
     fs: overlay,
   });
 
@@ -533,7 +581,7 @@ async function runServeMode(
     });
 
     process.stdout.write(
-      `sshell control server running (${opts.distro}, net=${opts.netMode})\n` +
+      `sshell control server running (${opts.distro}, net=${opts.netMode}, ${session.cpus} CPU, ${session.memoryMiB} MiB RAM)\n` +
         `  API URL:  ${server.url}/__sshell/status\n` +
         `  MCP URL:  ${server.mcpUrl} (or run "sshell mcp --attach")\n` +
         `  Token:    ${server.token}\n` +
@@ -564,6 +612,10 @@ async function runMcpMode(
     const standaloneArgs = ["mcp", "--standalone"];
     if (workdir) standaloneArgs.push("--mount", workdir);
     else standaloneArgs.push("--no-mount");
+    if (opts.cpus !== undefined) standaloneArgs.push("--cpus", String(opts.cpus));
+    if (opts.memoryMiB !== undefined) {
+      standaloneArgs.push("--memory", `${opts.memoryMiB}m`);
+    }
     const config = {
       mcpServers: {
         sshell: opts.standalone
@@ -611,6 +663,8 @@ async function runMcpMode(
   const session = await SandboxSession.start({
     distro: opts.distro,
     netMode: opts.netMode,
+    cpus: opts.cpus,
+    memoryMiB: opts.memoryMiB,
     fs: overlay,
   });
   try {
@@ -793,6 +847,8 @@ export async function runCli(
           workdir,
           distro: opts.distro,
           netMode: opts.netMode,
+          cpus: opts.cpus,
+          memoryMiB: opts.memoryMiB,
           port: opts.port,
           noOpen: opts.noOpen,
           preferBrowser: opts.preferBrowser,
@@ -851,6 +907,8 @@ export async function runCli(
       distro: opts.distro,
       netMode: opts.netMode,
       enableNet: opts.enableNet,
+      cpus: opts.cpus,
+      memoryMiB: opts.memoryMiB,
       fs: overlay,
       command: effectiveCommand,
       forwards: opts.forwards.length > 0 ? opts.forwards : undefined,

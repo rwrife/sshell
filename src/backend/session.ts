@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import sea from "node:sea";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,7 @@ import {
   defaultCacheDir,
   directBackend,
   fetchDistro,
+  MAX_CPUS,
   NetStack,
   policyBackend,
   RELEASE_REPO,
@@ -36,6 +38,74 @@ import { GUEST_WORK_DIR } from "../utils/paths.js";
 import { forwardPort, type PortForward } from "./forward.js";
 import type { DistroName, NetworkMode } from "./types.js";
 
+export const DEFAULT_VM_CPUS = 1;
+export const MAX_VM_CPUS = MAX_CPUS;
+export const DEFAULT_VM_MEMORY_MIB = 2048;
+export const MIN_VM_MEMORY_MIB = 64;
+export const MAX_VM_MEMORY_MIB = 4096;
+
+/**
+ * Parse and validate a guest virtual CPU count (`1`..`MAX_VM_CPUS`).
+ */
+export function parseCpuCount(raw: string | number): number {
+  const str = typeof raw === "number" ? String(raw) : raw.trim();
+  if (!/^\d+$/.test(str)) {
+    throw new Error(
+      `Invalid CPU count ${JSON.stringify(raw)}. Expected an integer from 1 to ${MAX_VM_CPUS}.`,
+    );
+  }
+  const n = Number(str);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_VM_CPUS) {
+    throw new Error(
+      `Invalid CPU count ${n}. Expected an integer from 1 to ${MAX_VM_CPUS}.`,
+    );
+  }
+  return n;
+}
+
+/**
+ * Parse and validate a guest RAM specification into MiB (`MIN_VM_MEMORY_MIB`..`MAX_VM_MEMORY_MIB`).
+ * Accepts bare MiB numbers (e.g. `512`, `2048`) or unit-suffixed strings (`512m`, `2g`, `1.5gb`, `2048MiB`).
+ */
+export function parseMemoryMiB(raw: string | number): number {
+  let mib: number;
+  if (typeof raw === "number") {
+    mib = raw;
+  } else {
+    const trimmed = raw.trim().toLowerCase();
+    const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(m|mb|mib|g|gb|gib)?$/);
+    if (!match) {
+      throw new Error(
+        `Invalid memory size ${JSON.stringify(raw)}. Examples: 512, 512m, 2g, 3072m.`,
+      );
+    }
+    const value = Number(match[1]);
+    const unit = match[2];
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new Error(
+        `Invalid memory size ${JSON.stringify(raw)}. Expected a positive number.`,
+      );
+    }
+    if (unit === "g" || unit === "gb" || unit === "gib") {
+      mib = Math.round(value * 1024);
+    } else {
+      mib = Math.round(value);
+    }
+  }
+
+  if (!Number.isFinite(mib) || !Number.isInteger(mib)) {
+    throw new Error(
+      `Invalid memory size ${JSON.stringify(raw)}. Expected MiB integer or unit-suffixed size (e.g. 512m, 2g).`,
+    );
+  }
+  if (mib < MIN_VM_MEMORY_MIB || mib > MAX_VM_MEMORY_MIB) {
+    throw new Error(
+      `Invalid memory size ${mib} MiB. Expected between ${MIN_VM_MEMORY_MIB} MiB and ${MAX_VM_MEMORY_MIB} MiB (4 GiB max for 32-bit Wasm kernel).`,
+    );
+  }
+  return mib;
+}
+
 export interface ExtraMount {
   guestPath: string;
   fs: FsSource;
@@ -48,6 +118,10 @@ export interface SandboxSessionOptions {
   netMode?: NetworkMode;
   /** Legacy boolean alias: true -> "full", false -> "none". */
   enableNet?: boolean;
+  /** Number of virtual CPU cores (1..16, default 1). Values > 1 boot the SMP kernel via worker_threads. */
+  cpus?: number;
+  /** Fixed guest RAM in MiB (64..4096, default 2048). */
+  memoryMiB?: number;
   /** Optional Copy-on-Write OverlayFs mounted at `mountPoint` (omit for full isolation / --no-mount). */
   fs?: OverlayFs;
   /** Guest path where `fs` is mounted when provided (defaults to "/work"). */
@@ -221,6 +295,8 @@ export class SandboxSession {
   readonly distro: DistroName;
   readonly netMode: NetworkMode;
   readonly enableNet: boolean;
+  readonly cpus: number;
+  readonly memoryMiB: number;
   private readonly mounts: Mount[] = [];
   private readonly forwards: PortForward[] = [];
   private stopped = false;
@@ -231,6 +307,8 @@ export class SandboxSession {
     mountPoint: string | undefined,
     distro: DistroName,
     netMode: NetworkMode,
+    cpus: number,
+    memoryMiB: number,
   ) {
     this.vm = vm;
     this.fs = overlay;
@@ -238,9 +316,27 @@ export class SandboxSession {
     this.distro = distro;
     this.netMode = netMode;
     this.enableNet = netMode !== "none";
+    this.cpus = cpus;
+    this.memoryMiB = memoryMiB;
   }
 
   static async start(options: SandboxSessionOptions): Promise<SandboxSession> {
+    const requestedCpus =
+      options.cpus !== undefined
+        ? parseCpuCount(options.cpus)
+        : DEFAULT_VM_CPUS;
+    const requestedMemoryMiB =
+      options.memoryMiB !== undefined
+        ? parseMemoryMiB(options.memoryMiB)
+        : DEFAULT_VM_MEMORY_MIB;
+
+    const hostThreads = os.availableParallelism();
+    if (requestedCpus > hostThreads) {
+      process.stderr.write(
+        `sshell: warning: ${requestedCpus} CPUs requested on ${hostThreads} host CPU thread${hostThreads === 1 ? "" : "s"}; extra virtual CPUs may slow down inter-CPU waits.\n`,
+      );
+    }
+
     const progress = createDistroProgressHandler();
     const fetchOpts: FetchDistroOptions = {
       onProgress: progress.onProgress,
@@ -285,10 +381,15 @@ export class SandboxSession {
     const vm = await createKernel({
       ...(kernelSource ? { kernel: kernelSource } : {}),
       distro: distroPath,
+      ...(options.cpus !== undefined ? { cpus: requestedCpus } : {}),
+      ...(options.memoryMiB !== undefined
+        ? { memoryMiB: requestedMemoryMiB }
+        : {}),
       ...(netDevice ? { net: netDevice } : {}),
       ...(options.commands ? { commands: options.commands } : {}),
     });
 
+    const actualCpus = vm.stats().cpus ?? requestedCpus;
     const mountPoint = options.fs
       ? (options.mountPoint ?? GUEST_WORK_DIR)
       : undefined;
@@ -298,6 +399,8 @@ export class SandboxSession {
       mountPoint,
       options.distro,
       netMode,
+      actualCpus,
+      requestedMemoryMiB,
     );
 
     try {

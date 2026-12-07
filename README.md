@@ -321,6 +321,9 @@ sshell --net=full
 
 # Run a single command and review the diff on exit
 sshell -- sh -c "echo 'hello from Linux' > demo.txt"
+
+# Allocate custom virtual CPU cores (1–16) and RAM (64m–4g)
+sshell --cpus 4 --memory 3g
 ```
 
 ### Alternative Install Options
@@ -359,6 +362,8 @@ npm install -g github:rwrife/sshell#v0.1.0
 - `--list-presets` — Print all available premade launch presets and exit
 - `--env <KEY[=VAL]>` — Pass an env var into the guest (omit `=VAL` to forward from host; repeatable)
 - `--distro alpine|debian` — Guest Linux distro (default: `alpine`)
+- `--cpus <n>` / `--cores <n>` — Virtual CPU cores (`1`–`16`, default: `1`; values `> 1` boot the SMP kernel over `worker_threads`)
+- `--memory <size>` / `--mem <size>` / `--ram <size>` — Fixed guest RAM (`64m`–`4g`, e.g. `512m`, `2g`, `3072`; default: `2048` MiB)
 - `--forward <host:guest>` — Forward host `127.0.0.1:<host>` to guest `127.0.0.1:<guest>` over `vsock` (works even with `--net=none`; repeatable)
 - `--dry-run` — Print unified diff on exit without prompting to commit
 - `--auto-discard` — Exit immediately without prompting, discarding all changes

@@ -185,6 +185,8 @@ export async function startControlServer(
           const changes = session.fs ? await session.fs.collectChanges() : [];
           sendJson(res, 200, {
             distro: session.distro,
+            cpus: session.cpus,
+            memoryMiB: session.memoryMiB,
             workdir: session.fs?.hostDir ?? null,
             mounted: Boolean(session.fs),
             netMode: session.netMode,

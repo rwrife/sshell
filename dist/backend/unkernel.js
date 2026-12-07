@@ -7,6 +7,8 @@ export class UnkernelBackend {
             distro: options.distro,
             netMode: options.netMode,
             enableNet: options.enableNet,
+            cpus: options.cpus,
+            memoryMiB: options.memoryMiB,
             fs: options.fs,
         });
         try {

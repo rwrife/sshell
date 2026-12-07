@@ -14,6 +14,8 @@ export class UnkernelBackend implements SandboxBackend {
       distro: options.distro,
       netMode: options.netMode,
       enableNet: options.enableNet,
+      cpus: options.cpus,
+      memoryMiB: options.memoryMiB,
       fs: options.fs,
     });
 

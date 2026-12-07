@@ -60,6 +60,10 @@ export interface NotesAppOptions {
   distro: DistroName;
   netMode?: NetworkMode;
   enableNet?: boolean;
+  /** Number of virtual CPU cores (1..16, default 1) */
+  cpus?: number;
+  /** Fixed guest RAM in MiB (64..4096, default 2048) */
+  memoryMiB?: number;
   /** Host localhost port (defaults to 4321 with automatic fallback if busy; pass 0 for ephemeral) */
   port?: number;
   /** Skip automatically launching the native window / browser */
@@ -106,6 +110,8 @@ export async function startNotesApp(
   const session = await SandboxSession.start({
     distro: options.distro,
     netMode,
+    cpus: options.cpus,
+    memoryMiB: options.memoryMiB,
     fs: overlay,
     extraMounts: [
       {
