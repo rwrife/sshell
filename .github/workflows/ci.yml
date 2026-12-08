@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -52,3 +53,6 @@ jobs:
         run: |
           node dist/bundle.cjs --version
           node dist/bundle.cjs --help
+
+      - name: Install and smoke test npm package
+        run: npm run test:package

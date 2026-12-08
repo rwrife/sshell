@@ -581,17 +581,51 @@ commit failures. `network check` returns `0` allow, `1` deny, `2` error.
 ## 15. Developing Vesyx itself
 
 ```sh
-git clone <repository-url> vesyx
+git clone https://github.com/rwrife/vesyx.git
 cd vesyx
 npm ci
 npm run typecheck
 npm run compile        # commit regenerated dist/ with source changes (CI checks it)
 npm test               # unit + live VM integration tests
+npm run test:package   # pack, install, and exercise both CLI aliases and the SDK
 npm link               # use your checkout as the global `vesyx`
 npm run sea:blob       # bundle + Node single-executable blob
 ```
 
 Pin a reviewed npm release with `npm install -g vesyx@<version>`.
-Pushing a `v*` tag runs [`release.yml`](../.github/workflows/release.yml) to build
-standalone binaries for macOS arm64, Linux x64 and Windows x64 with
-`SHA256SUMS.txt`. The original architecture plan is in [BUILD_PLAN.md](../BUILD_PLAN.md).
+Tests run one worker at a time; guest VMs default to 1 CPU and 2 GiB RAM.
+The resource-allocation test explicitly overrides those defaults to verify
+CPU and memory flags. The Windows layer-cache integration test allows three
+minutes for NTFS disk-image copies without increasing guest RAM.
+
+### Publishing a release
+
+The package and source repository are both named `vesyx`. `npm pack` rebuilds
+`dist/` before packaging, and `npm run test:package` checks an isolated install,
+both CLI aliases, SDK declarations, and an offline guest VM.
+
+Before the first release, an npm maintainer must authenticate and publish the
+initial package from this checkout with `npm publish --access public` (requires
+permission to create `vesyx` and any required npm 2FA). Alternatively, configure
+the repository's `NPM_TOKEN` Actions secret with a granular npm token authorized
+to publish the package and bypass 2FA.
+
+Once the package exists, configure its npm **Trusted Publisher** for GitHub
+Actions: owner `rwrife`, repository `vesyx`, workflow `release.yml`, and no
+environment. Enable the trusted publisher's **npm publish** allowed action.
+Node.js 24 supplies the npm version needed for trusted publishing.
+With that configured, subsequent releases use OIDC and need no long-lived
+`NPM_TOKEN`; remove the bootstrap token secret if one was used.
+
+Run `npm run typecheck && npm test && npm run test:package` and commit the
+regenerated `dist/`. Use `npm version patch` (or `minor` / `major`) to update
+`package.json` and `package-lock.json` together and create a version commit and
+matching `vX.Y.Z` tag, then push the commit and tag. For the initial `0.1.0`
+release, create the matching `v0.1.0` tag instead of bumping an unpublished version.
+[`release.yml`](../.github/workflows/release.yml) rejects mismatched tags, checks
+the package and builds standalone binaries on macOS, Linux and Windows before
+publishing `vesyx` to npm with provenance. It also creates a GitHub Release with
+macOS arm64, Linux x64 and Windows x64 binaries and `SHA256SUMS.txt`.
+Do not push a tag for a version already published to npm.
+
+The original architecture plan is in [BUILD_PLAN.md](../BUILD_PLAN.md).

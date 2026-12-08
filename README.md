@@ -45,6 +45,15 @@ previously branded installation; existing state is not automatically migrated.
 
 Requires **Node.js 24+** (`node -v`).
 
+**Try it out** without installing globally:
+
+```sh
+cd ~/some/project
+npx vesyx --no-net
+```
+
+Or install globally for regular use:
+
 ```sh
 npm install -g vesyx
 cd ~/some/project
