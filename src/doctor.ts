@@ -91,7 +91,7 @@ async function checkCacheDirectory(
         message: `${label} path exists but is not a directory.`,
       };
     }
-    await fs.access(cacheDir, fs.constants.R_OK | fs.W_OK);
+    await fs.access(cacheDir, fs.constants.R_OK | fs.constants.W_OK);
     return {
       id,
       status: "pass",
