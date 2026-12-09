@@ -20,6 +20,7 @@ import { OverlayFs } from "./fs/overlay-fs.js";
 import { attachConsole } from "./instances/console.js";
 import { runInstanceCommand, runInstanceWorker, startInstance, } from "./instances/manager.js";
 import { validateInstanceName } from "./instances/registry.js";
+import { formatDoctorReport, runDoctor } from "./doctor.js";
 import { runNetworkCli } from "./network/cli.js";
 import { formatPresetsList, mergePresetConfigs, resolvePresets, } from "./presets/index.js";
 import { clearLayerCache, defaultLayerCacheDir, formatBytes, formatLayerCacheList, listCachedLayers, } from "./presets/layer-cache.js";
@@ -29,6 +30,7 @@ export const HELP_TEXT = `Usage:
   vesyx setup [options]                   Optional: pre-cache Linux image for offline use
   vesyx presets                           List all premade launch presets (--preset)
   vesyx cache [list|clear] [options]      Inspect or clear cached preset layers (per distro)
+  vesyx doctor [--json]                   Check runtime prerequisites and local capabilities
   vesyx serve [options]                   Run a warm sandbox with Local Control HTTP/MCP API
   vesyx mcp [options]                     Run Vesyx MCP server (auto-attaches or standalone)
   vesyx vm start [--name <name>] [options] Start a detached VM (generated name if omitted)
@@ -130,6 +132,7 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
         forwards: [],
         showHelp: false,
         showVersion: false,
+        doctorJson: false,
     };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -146,6 +149,13 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
         }
         if (arg === "-v" || arg === "--version") {
             opts.showVersion = true;
+            continue;
+        }
+        if (arg === "--json") {
+            if (opts.mode !== "doctor") {
+                throw new Error("--json is only supported by `vesyx doctor`.");
+            }
+            opts.doctorJson = true;
             continue;
         }
         if (arg === "-d" || arg === "--background") {
@@ -419,6 +429,10 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
                 opts.mode = "setup";
                 continue;
             }
+            if (arg === "doctor") {
+                opts.mode = "doctor";
+                continue;
+            }
             if (arg === "presets") {
                 opts.mode = "presets";
                 continue;
@@ -451,6 +465,9 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
     }
     if (!opts.mount && opts.explicitWorkdir) {
         throw new Error("Cannot combine --no-mount with --mount or --workdir.");
+    }
+    if (opts.mode === "doctor" && opts.command) {
+        throw new Error("vesyx doctor does not accept a command.");
     }
     if ((opts.background || opts.instanceName) && opts.mode !== "shell" && opts.mode !== "vm") {
         throw new Error("--background and --name are supported only for shell VMs or vm start.");
@@ -683,6 +700,13 @@ export async function runCli(argv, deps = {}) {
     }
     if (opts.mode === "network") {
         return await runNetworkCli(opts.networkArgs ?? []);
+    }
+    if (opts.mode === "doctor") {
+        const report = await runDoctor();
+        process.stdout.write(opts.doctorJson
+            ? `${JSON.stringify(report, null, 2)}\n`
+            : formatDoctorReport(report));
+        return report.ok ? 0 : 1;
     }
     if (opts.mode === "presets") {
         process.stdout.write(formatPresetsList());

@@ -522,6 +522,7 @@ Existing state and preset caches are not automatically migrated.
 | --- | --- |
 | `vesyx [options] [-- cmd...]` | Ephemeral shell or command with commit review |
 | `vesyx setup [--distro d]` | Optional: pre-download a Linux image |
+| `vesyx doctor [--json]` | Check Node.js, host support, cache directories, and DNS availability |
 | `vesyx presets` / `--list-presets` | List presets |
 | `vesyx cache list\|clear [--distro d]` | Inspect or clear preset layers |
 | `vesyx -d`, `vesyx --name n`, `vesyx vm ...` | [Background VMs](#7-background-vms) |
@@ -531,6 +532,11 @@ Existing state and preset caches are not automatically migrated.
 | `vesyx notes`, `vesyx explorer`, `vesyx app <name> [install\|uninstall]` | [Demo apps](#11-demo-desktop-apps) |
 
 Run `vesyx --help` for every flag.
+
+`vesyx doctor` does not create or modify files. Its JSON mode is suitable for
+automated reports; it never includes environment variable values. The DNS check
+only confirms that the npm registry hostname resolves, not that every download
+or network mode is available.
 
 ### Environment variables
 
