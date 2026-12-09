@@ -72,7 +72,9 @@ function defaultBaseImageCacheDir(): string {
   if (process.env.UNKERNEL_CACHE_DIR) {
     return path.resolve(process.env.UNKERNEL_CACHE_DIR);
   }
-  return path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache"), "unkernel");
+  const cacheHome =
+    process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
+  return path.join(cacheHome, "unkernel");
 }
 
 async function checkCacheDirectory(

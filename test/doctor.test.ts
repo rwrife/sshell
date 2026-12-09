@@ -50,6 +50,22 @@ describe("vesyx doctor", () => {
     expect(report.checks.every(({ status }) => status === "pass")).toBe(true);
   });
 
+  it("warns when a configured cache path is not a directory", async () => {
+    tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "vesyx-doctor-test-"));
+    const cacheFile = path.join(tmpRoot, "cache-file");
+    await fsp.writeFile(cacheFile, "not a cache directory");
+    const report = await runDoctor({
+      platform: "linux",
+      nodeVersion: "24.0.0",
+      baseImageCacheDir: tmpRoot,
+      cacheDir: cacheFile,
+      lookupHost: async () => [],
+    });
+
+    expect(report.ok).toBe(true);
+    expect(report.checks.find(({ id }) => id === "preset-cache")?.status).toBe("warn");
+  });
+
   it("parses the JSON output mode only for doctor", () => {
     expect(parseCliArgs(["doctor", "--json"]).doctorJson).toBe(true);
     expect(() => parseCliArgs(["--json"])).toThrow("--json is only supported");
