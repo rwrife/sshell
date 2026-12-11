@@ -2,12 +2,6 @@ name: Vesyx disposable sandbox example
 
 on:
   pull_request:
-    paths:
-      - "**/*.ts"
-      - "**/*.js"
-      - package.json
-      - package-lock.json
-      - .github/workflows/ci.yml
   workflow_dispatch:
 
 permissions:
@@ -25,38 +19,36 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: "npm"
 
       - name: Cache Vesyx runtime images and preset layers
         uses: actions/cache@v4
         with:
           path: |
-            ~/.vesyx/images
-            ~/.cache/vesyx
-          key: vesyx-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+            ~/.cache/unkernel
+            ~/.cache/vesyx/layers
+          key: vesyx-v0.1.0-${{ runner.os }}-${{ runner.arch }}
           restore-keys: |
-            vesyx-${{ runner.os }}-
+            vesyx-v0.1.0-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build CLI
-        run: npm run compile
+      - name: Install Vesyx from a trusted release commit
+        run: npm install --global github:rwrife/vesyx#143ed9a2628caa59592117a995a9d364f7fa4217
 
       - name: Run untrusted command in disposable offline sandbox
         shell: bash
         run: |
-          mkdir -p .artifacts
+          mkdir -p "$RUNNER_TEMP/vesyx-artifacts"
           set +e
-          vesyx --no-net --dry-run -- sh -lc "cd /work && npm test -- --exclude 'test/layer-cache.test.ts'" > .artifacts/vesyx-dry-run.diff 2> .artifacts/vesyx.stderr.log
+          vesyx --no-net --dry-run -- sh -c 'printf "Hello from the sandbox\n" > /work/ci-sandbox-example.txt' > "$RUNNER_TEMP/vesyx-artifacts/vesyx.stdout.log" 2> "$RUNNER_TEMP/vesyx-artifacts/vesyx.stderr.log"
           status=$?
           set -e
-          printf '%s\n' "$status" > .artifacts/vesyx.exitcode
+          printf '%s\n' "$status" > "$RUNNER_TEMP/vesyx-artifacts/vesyx.exitcode"
           exit "$status"
 
       - name: Upload sandbox logs and change summary
@@ -64,11 +56,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: vesyx-sandbox-${{ matrix.os }}
-          path: .artifacts/
-          if-no-files-found: error
+          path: ${{ runner.temp }}/vesyx-artifacts/
+          if-no-files-found: warn
 
       # For untrusted pull requests, keep secrets out of the sandbox entirely.
-      # For trusted branches only, explicitly pass only required keys:
-      # env:
-      #   OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      # and run with --net=local or --net=full only when that command needs egress.
+      # For trusted jobs only, forward a required variable explicitly with
+      # --env NAME. Never put its value on the command line.
