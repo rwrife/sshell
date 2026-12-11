@@ -173,6 +173,7 @@ Each scenario links to step-by-step setup in the
 | --- | --- |
 | Choose what the VM can see: another folder, no files, host-only or no network | [Shell options](docs/advanced-features.md#2-shell-options) |
 | Use vesyx in scripts and CI, and understand when changes are kept | [Scripting and CI](docs/advanced-features.md#3-scripting-ci-and-one-shot-commands) |
+| Run untrusted CI commands in disposable GitHub Actions sandboxes | [Disposable CI workflow guide](docs/ci-disposable-sandbox.md) |
 | Run Claude Code, Codex, Copilot, Gemini, PowerShell, Node or Python with one flag | [Presets](docs/advanced-features.md#5-presets-ai-coding-agents-and-toolchains) |
 | Prepare a laptop to work fully offline | [Layer caching and offline use](docs/advanced-features.md#6-preset-layer-caching-and-offline-use) |
 | Leave an agent or dev server running, reattach later, commit at the end | [Background VMs](docs/advanced-features.md#7-background-vms) |

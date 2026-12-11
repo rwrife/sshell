@@ -1,0 +1,64 @@
+name: Vesyx disposable sandbox example
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-check:
+    name: Disposable sandbox check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Cache Vesyx runtime images and preset layers
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/unkernel
+            ~/.cache/vesyx/layers
+          key: vesyx-v0.1.0-${{ runner.os }}-${{ runner.arch }}
+          restore-keys: |
+            vesyx-v0.1.0-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install Vesyx from a trusted release commit
+        run: npm install --global github:rwrife/vesyx#143ed9a2628caa59592117a995a9d364f7fa4217
+
+      - name: Run untrusted command in disposable offline sandbox
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/vesyx-artifacts"
+          set +e
+          vesyx --no-net --dry-run -- sh -c 'printf "Hello from the sandbox\n" > /work/ci-sandbox-example.txt' > "$RUNNER_TEMP/vesyx-artifacts/vesyx.stdout.log" 2> "$RUNNER_TEMP/vesyx-artifacts/vesyx.stderr.log"
+          status=$?
+          set -e
+          printf '%s\n' "$status" > "$RUNNER_TEMP/vesyx-artifacts/vesyx.exitcode"
+          exit "$status"
+
+      - name: Upload sandbox logs and change summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vesyx-sandbox-${{ matrix.os }}
+          path: ${{ runner.temp }}/vesyx-artifacts/
+          if-no-files-found: warn
+
+      # For untrusted pull requests, keep secrets out of the sandbox entirely.
+      # For trusted jobs only, forward a required variable explicitly with
+      # --env NAME. Never put its value on the command line.

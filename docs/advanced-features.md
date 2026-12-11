@@ -151,6 +151,10 @@ vesyx --no-net --dry-run -- sh -c "sed -i 's/foo/bar/g' src/*.txt" > proposed.di
 [control API](#10-control-server-and-http-api) to commit selected paths
 programmatically after your own checks.
 
+For a complete GitHub Actions template (runner matrix, caching, artifact
+collection, and safe defaults for untrusted code), see
+[Disposable Vesyx sandboxes in CI](ci-disposable-sandbox.md).
+
 ## 4. Port forwarding
 
 `--forward host:guest` bridges host `127.0.0.1:<host>` to guest
