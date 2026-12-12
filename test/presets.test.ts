@@ -93,6 +93,18 @@ describe("premade launch presets", () => {
     expect(LAUNCH_PRESETS.length).toBeGreaterThanOrEqual(9);
   });
 
+  it("forwards only explicitly named host variables and errors when one is missing", () => {
+    const secret = "must-not-appear-in-cli-error";
+    expect(
+      parseCliArgs(["--env", "API_TOKEN"], "/tmp", { API_TOKEN: secret }).env,
+    ).toEqual({ API_TOKEN: secret });
+
+    for (const hostEnv of [{}, { API_TOKEN: "" }]) {
+      expect(() => parseCliArgs(["--env", "API_TOKEN"], "/tmp", hostEnv))
+        .toThrow('Host environment variable "API_TOKEN" is not set or is empty');
+    }
+  });
+
   it("passes resolved presets and defaultCommand (e.g. pwsh) to SandboxBackend", async () => {
     let captured: SandboxOptions | undefined;
     const code = await runCli(["--preset", "pwsh", "--no-mount"], {

@@ -89,10 +89,19 @@ Nothing from your host environment enters the VM unless you ask:
 
 ```sh
 vesyx --env DEBUG=1                # set a value
-vesyx --env GITHUB_TOKEN           # forward the host's current value
+vesyx --env GITHUB_TOKEN           # explicitly forward this host variable
 ```
 
-Presets forward a small allowlist of API-key variables
+When forwarding a host variable by name, Vesyx fails if it is unset. For
+secrets, use this form with the secret supplied to the host process by a
+trusted secret manager or CI environment; the value is not part of Vesyx's
+command-line arguments. Do not pass secret values as `--env KEY=VALUE`.
+Forward only variables the guest command needs. Guest processes can read
+forwarded values and may expose them in output, diffs, or files; `--dry-run`
+and `--auto-discard` do not prevent a guest from printing a secret.
+
+Presets may also forward their documented, preset-specific allowlist of API-key
+variables
 ([section 5](#5-presets-ai-coding-agents-and-toolchains)).
 
 ### Scenarios

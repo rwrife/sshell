@@ -178,7 +178,7 @@ Options:
   --list-presets         Print all available premade launch presets and exit
   --no-cache             Disable preset layer caching (install freshly in RAM without reading/writing cache)
   --rebuild-cache        Force rebuild cached preset layers for the selected distro (--refresh-cache)
-  --env <KEY[=VAL]>      Pass an env var into the guest (omit =VAL to forward from host; repeatable)
+  --env <KEY[=VAL]>      Pass an env var into the guest (KEY forwards a required host var; repeatable)
   --distro <name>        Guest Linux distro: alpine (default) | debian
   --cpus <n>             Virtual CPU cores: 1..16 (default: 1; alias: --cores)
   --memory <size>        Guest RAM: 64m..4g, e.g. 512m, 2g, 3072 (default: 2048 MiB; aliases: --mem, --ram)
@@ -355,9 +355,12 @@ export function parseCliArgs(
       const eq = val.indexOf("=");
       if (eq === -1) {
         const hostVal = hostEnv[val];
-        if (hostVal !== undefined) {
-          opts.env[val] = hostVal;
+        if (hostVal === undefined || hostVal === "") {
+          throw new Error(
+            `Host environment variable "${val}" is not set or is empty; cannot forward it to the guest.`,
+          );
         }
+        opts.env[val] = hostVal;
       } else {
         const key = val.slice(0, eq);
         if (!key) throw new Error(`Invalid --env specification: ${val}`);
