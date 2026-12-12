@@ -217,8 +217,8 @@ export function parseCliArgs(argv, cwd = process.cwd(), hostEnv = process.env) {
             const eq = val.indexOf("=");
             if (eq === -1) {
                 const hostVal = hostEnv[val];
-                if (hostVal === undefined) {
-                    throw new Error(`Host environment variable "${val}" is not set; cannot forward it to the guest.`);
+                if (hostVal === undefined || hostVal === "") {
+                    throw new Error(`Host environment variable "${val}" is not set or is empty; cannot forward it to the guest.`);
                 }
                 opts.env[val] = hostVal;
             }

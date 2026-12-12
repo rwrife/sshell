@@ -355,9 +355,9 @@ export function parseCliArgs(
       const eq = val.indexOf("=");
       if (eq === -1) {
         const hostVal = hostEnv[val];
-        if (hostVal === undefined) {
+        if (hostVal === undefined || hostVal === "") {
           throw new Error(
-            `Host environment variable "${val}" is not set; cannot forward it to the guest.`,
+            `Host environment variable "${val}" is not set or is empty; cannot forward it to the guest.`,
           );
         }
         opts.env[val] = hostVal;

@@ -99,8 +99,10 @@ describe("premade launch presets", () => {
       parseCliArgs(["--env", "API_TOKEN"], "/tmp", { API_TOKEN: secret }).env,
     ).toEqual({ API_TOKEN: secret });
 
-    expect(() => parseCliArgs(["--env", "API_TOKEN"], "/tmp", {}))
-      .toThrow('Host environment variable "API_TOKEN" is not set');
+    for (const hostEnv of [{}, { API_TOKEN: "" }]) {
+      expect(() => parseCliArgs(["--env", "API_TOKEN"], "/tmp", hostEnv))
+        .toThrow('Host environment variable "API_TOKEN" is not set or is empty');
+    }
   });
 
   it("passes resolved presets and defaultCommand (e.g. pwsh) to SandboxBackend", async () => {
